@@ -1,0 +1,22 @@
+# Local configuration and ride data
+.env
+.env.*
+!.env.example
+/local-data/
+*.fit
+*.log
+
+# Generated outputs
+node_modules/
+target/
+dist/
+coverage/
+*.pdb
+*.obj
+*.dll
+*.exe
+
+# Editor and OS state
+.vs/
+.DS_Store
+Thumbs.db

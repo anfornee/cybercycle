@@ -1,0 +1,19 @@
+# CyberCycle 2077
+
+Ride through Night City on an indoor bike. The goal is a local simulator where pedaling drives a vehicle and hills change physical resistance.
+
+**Phase 0 · Documentation only.** No runnable application yet. Phase 1 requires explicit instruction.
+
+Start with the [vision](docs/VISION.md), [milestones](docs/ROADMAP.md), [research evidence](docs/RESEARCH.md) and [decision log](docs/DECISIONS.md).
+
+| Area | Design |
+| --- | --- |
+| companion/ | [Desktop controls and HUD](docs/UI_UX.md), [hardware](docs/HARDWARE_INTEGRATION.md), [ride data](docs/RIDE_TELEMETRY.md) |
+| game-mod/ | [Motorcycle experiments](docs/GAME_INTEGRATION.md) |
+| physics/ | [Cycling model](docs/CYCLING_PHYSICS.md) |
+| protocol/ | [Adapter contracts](docs/ARCHITECTURE.md) |
+| experiments/ | Isolated feasibility probes and findings |
+| assets/ | Original or cleared art |
+| tests/ | Simulated sessions and regression fixtures |
+
+[Route design](docs/ROUTE_BUILDER.md) starts with recorded paths. All directories above are reserved for future work.
