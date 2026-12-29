@@ -1,0 +1,407 @@
+# Phase 1 · Local test notebook
+
+## V15 recorded loop · Live steering pending
+
+GOG 2.51, controller motorcycle, rider reports no traffic contact and mostly holding lane. 898 mounted samples over 100.358 s with AutoDrive off. Log reported no errors or drops. Horizontal length 824.58 game units, finish within 0.72 of start. Use a single traversal. Progress stays local to prevent snapping to the finish. Retain ignored local-data/long-route-01.json and separate pose and speed files for replay. Never commit raw ride files.
+
+### Offline checks
+
+Run `node experiments/route.mjs local-data/long-route-01-poses.txt local-data/new-course.json` with an unused destination. Run `python -B experiments/route_trial.py local-data/new-course.json --ease` to test pacing without keys. Omit --ease for constant speed. Add --first to truncate to the live section. Speed is in raw game units per second. Do not apply a dashboard conversion. Run `python -B -m unittest discover -s tests -p "*test.py"` and `node --test tests/*.test.mjs`.
+
+Projecting recorded poses back onto the derived path reached progress 821 with maximum sampled lateral error 0.328. The offline projection check capped speed at 12 and sent no input. Constant speed 8 on center lost tracking around 163. With bend easing all 27 simulated cases completed through progress 821, testing cruise speeds 5, 8 and 11, starting offsets -1, 0 and +1 and assumed steering gains 0.30, 0.38 and 0.46 degrees per tick. The simulator assumes forward motion, a delayed yaw response and a known road elevation. No traffic, game dynamics or automatic braking modeled.
+
+### First section procedure
+
+Install V15, reload CET, bind CyberCycle: toggle recorded route trial to an unused key and close the overlay. Do not run the old pulse helper concurrently. From the repository run `python -B -u experiments/route_trial.py local-data/long-route-01.json --shadow PID --mod MOD_DIRECTORY` with the game PID and CyberCyclePose folder. Preview mode only observes. For an explicitly armed steering test use --live in place of --shadow. Start near the beginning of the recorded straight within the first 60 units, aligned on the same road, mounted with AutoDrive off. Start pose capture then toggle the route once. Manual throttle only. Steer with the controller, brake, open CET or toggle again to cancel. End capture once stopped. A fresh session is required to retry.
+
+The test ends near progress 222 on the straight after the first right. The rider must brake and resume steering. No automatic stop, throttle, resistance or traffic handling. Release on focus loss, keyboard takeover, stale telemetry or missing path. The manual speed limit is 9 raw units. HUD pace advice is approximate. Verify route-results.txt, driving-events.txt, TurnX release and manual takeover. Clear local trial files after review. Offline mocks passed telemetry and rider override. Actual input authority during sustained riding remains unverified.
+
+## V14 angle and speed return · Live validation pending
+
+GOG 2.51, manualV12 reference. Reload CET with the V14 logger and use the matching Python pair helper. Record from the hotel sign, ride parallel with a small lateral offset, trigger one five-second window and end capture after stopping. Compare TurnX duration, heading and side 2.58 s after return release before any manual steering. Let the helper exit and keep ride files private. Clear reviewed traces locally.
+
+Using the two captures, the estimated net heading gain per nominal 10 ms tick is ((4.80 - 2.14) + (6.45 - 2.51)) / 22 = 0.30 degrees at the comparison horizon. Compute desired approach angle as atan(remaining offset / (raw speed × 2.58)). Divide the difference from the current approach angle in degrees by the gain and round to 10–14 ticks. Only use the fit at raw speeds 8–9. Else keep 10 ticks. First tap stays at 12 ticks. Timing is nominal.
+
+Lua 5.1 mocked both requests using the recorded geometry and speeds with file writes intercepted. The helper chose 120 ms at 8.49, slope 0.0839 and gap 0.457, and 140 ms at 8.54, slope 0.1131 and gap 0.595. This verifies selection only. Simulated input tests checked mirrored turns, bounds, malformed messages and focus loss. The trial cannot establish continuous tracking or hardware control.
+
+## Manual V12 line · Recovery duration trial pending
+
+GOG 2.51, V13 logger. On the paired capture the 101 ms return reduced heading by 3.69 degrees from 19.023 to 19.904 s at initial return speed 8.49. Estimate incremental response by scaling that angle per millisecond above the nominal 100 ms, ramping over 350 ms from release at 19.091 s. Integrate the difference in heading tangents over recorded along-distance with trapezoids. This assumes unchanged speed and linear extra yaw response. At 21.671 s observed side was +0.353. Projected offsets for 110, 120 and 130 ms were +0.201, +0.049 and -0.102. At 120 ms, scaling incremental gain by 0.7–1.3 yielded +0.140 to -0.042. These are counterfactual estimates from one ride.
+
+Repeat the same paired trial using the temporary manual line. Check the recovery request speed in driving-events.txt. Only raw 8–9 selects 12 nominal 10 ms ticks for the return. Otherwise expect 10. Compare TurnX duration, angle and side at equal elapsed times and record any manual intervention. Let the helper exit and keep trial files private. Remove local trial traces after review.
+
+## V12 guide compatibility · Live visibility passed
+
+Rider confirmed the HUD worked in game after the V12 update. Moving alignment and heading recovery remain separate checks.
+
+GOG with CET 1.40.0. V11 captured the ride but CyberCyclePose.log repeatedly reported a missing bit global at init.lua:319. V12 combines disjoint ImGui flags by addition. Lua 5.1 replay with bit disabled and mocked ImGui produced 121 line samples and 38 hints across 159 mounted poses. Wrong heading, off-route and stopped capture checks passed. Installed hash matched.
+
+Reload CET mods, close the overlay and toggle pose capture while parked on the motorcycle. Expect either a top-center marker or a location or heading hint. Stop capture to hide it. If absent check latest Capture v12 guide error and the CET console. Keep local traces private and remove after review.
+
+## V11 line guide · Live draw failed
+
+GOG 2.51, reload CET and close overlay. Start capture mounted near the hotel sign in the recorded direction with AutoDrive and the helper off. Check the top-center line, motorcycle caret and relative heading during a manual straight ride. Stop capture to hide the guide. On failure check CET console, reload previous logger if needed and remove local traces after review.
+
+Lua 5.1 mock with the recorded traces displayed the guide for all 180 reference poses. At 39.734 s the paired ride showed line 1.2 to the right. At 42.146 s it showed 0.9 left while still aiming right. The other ride showed 4.0 right at 8.560 s. Off-route suppression passed. This tests UI calls with a mock and leaves actual rendering unverified.
+
+## Offline baseline
+
+Windows, Node 22.23.2. From repository root run `node --test tests/phase1.test.mjs`. Three checks passed. The simulated bike preserved zero and disconnected status and excluded the device ID. The ideal game followed a synthetic sine road within 0.2 model units and stopped after the finish. Dropping commands at five seconds stopped it before 22 units. The 500 ms expiry is synthetic. Direct curvature authority, constant braking and uninterrupted updates are assumptions. No files to clean up.
+
+## Local Cyberpunk mod loop
+
+1. Record PC game version and storefront. Locate the folder containing bin/x64/Cyberpunk2077.exe via the launcher's browse installed files option. Use a separate manual save. Follow the [CET installation guide](https://wiki.redmodding.org/cyber-engine-tweaks/getting-started/installing) for a compatible release. Verify the overlay opens and note its version. Close the game before copying files.
+2. Copy the entire [CyberCyclePose folder](../game-mod/CyberCyclePose/init.lua) into the game's bin/x64/plugins/cyber_engine_tweaks/mods directory. Check that CyberCyclePose/init.lua is directly underneath mods. Edit the repository copy and copy it again after edits. Use CET's Reload all mods in a quiet test session or restart after changes. Reload affects other Lua mods too.
+3. Load free roam. In CET Bindings assign an unused key to CyberCycle: toggle pose capture. Close the overlay. Start on foot, toggle once, mount a parked motorcycle, ride slowly along a clear stretch with both bends, stop, dismount and toggle off. Manual driving is for developer reference capture only.
+4. Inspect the CET console for CCPose lines. Expect unmounted, then elapsed update seconds and six values (position XYZ and forward XYZ), then unmounted. Check stationary jitter, changes in heading and discontinuities. Save a local copy before reloading. If an API fails, the logger stops on error. Record the error and version. Verify logs before relying on them for trace export.
+5. Exit and remove only the copied CyberCyclePose folder to uninstall. For a separate baseline try stock AutoDrive with a pin on that same road. Record whether it engages on the chosen motorcycle and takes both bends consistently. See [next control gates](../docs/GAME_INTEGRATION.md).
+
+## QZ observer
+
+Use Node 22.23.2 on a trusted local network. Record QZ version, host, S29 firmware if known and sensor sources. Close Zwift. Verify the installed build offers passive workout events. Use the actual QZ server address and port from its settings or advertised _qzws._tcp.local. service. Replace HOST and PORT below.
+
+```powershell
+New-Item -ItemType Directory -Force local-data
+node experiments/qz.mjs ws://HOST:PORT/ 90 > local-data/qz.ndjson
+```
+
+The observer sends no application messages. Only selected fields and monotonic receipt time in milliseconds are printed. Follow the [hardware procedure](../docs/HARDWARE_INTEGRATION.md). Note elapsed times for idle, two efforts, coast and bike disconnect with QZ still running. Compare values with the display. Repeated watts after disconnect require investigation. Empty output may indicate a different schema or disabled server. Keep captures local and delete after analysis. Restore changed QZ settings.
+
+## Live evidence pending
+
+### V18 parked startup gap and stop reason visibility · Installed, live retry pending
+
+Route helper now allows larger parked pose-clock discontinuities before first throttle while preserving moving and in-motion gap checks. CET now propagates `OFF | reason` messages even when the final status timestamp is older than the normal 0.5 s guidance window, so `Helper silent` does not mask a known stop cause from the helper.
+
+### V19 helper-silent startup abort · Patched from logs
+
+Latest `driving-events.txt` showed `route preview=false` at 5.105 and `route stop Helper silent` at 6.102, while `route-status.txt` only contained one waiting row. This indicates status updates stopped before OFF reason publication. The route helper now retries status-file writes when Windows file sharing briefly blocks updates, avoiding premature helper silence during parked startup.
+
+### V20 low reported speed during motion · Patched
+
+Recent captures showed large world-position changes while reported vehicle speed stayed near zero. That prevented steering engagement because startup stayed in `Waiting for manual throttle`. The helper now derives a fallback control speed from position delta over time when reported speed is below start threshold but movement is clear. Live speed limits still apply to the effective control speed.
+
+### V21 live route alignment feedback on HUD · Patched
+
+Live route status now reports line alignment while steering is active: `On line` or `Line X.X to LEFT/RIGHT`, plus turn-tap intent when a steering pulse is requested. This gives a direct confirmation that the bike is on the recorded route and whether correction is being requested.
+
+### V22 helper connection timeout on route start · Patched
+
+If route trial starts but no helper acknowledgments arrive, CET now exits quickly with `Helper not connected` instead of holding `Waiting for manual throttle` indefinitely. This distinguishes alignment or throttle issues from a missing or stopped Python helper process.
+
+### V23 aggressive cornering authority tune · Installed
+
+After a successful run that needed significant slowdown to hold the right turn, steering authority was increased for live route trials: shorter lookahead, faster tap cadence, stronger side-error bias and higher maximum tap duration. This is intended to reduce the need to slow down through the first 90-degree right while keeping manual throttle and brake ownership.
+
+### V24 removed route-trial speed cap stops · Installed
+
+Live steering no longer exits for exceeding the prior route speed ceilings. The helper now requires only positive throttle engagement and continues correction at higher riding speeds. CET route publishing also no longer stops on high speed; it now only rejects invalid negative speed samples.
+
+### V25 tap-timeout interruption at high authority · Patched
+
+With aggressive tap durations, the telemetry watchdog could expire mid-pulse and raise `Interrupted tap` despite valid steering execution. Pulse continuity now ignores only the telemetry-timeout condition during an in-flight tap while still enforcing focus, ESC and manual keyboard override checks.
+
+### V26 stale-sample threshold at right turn · Patched
+
+At the same 90-degree right where long tap sequences occur, helper exits shifted from `Interrupted tap` to `Stale sample or override`. Telemetry age and timeout thresholds were widened to tolerate high-load pulse windows while still rejecting truly stale samples and focus or manual overrides.
+
+### V27 telemetry-timeout watchdog split and extended · Patched
+
+At the right-turn hotspot, `Override, focus loss or telemetry timeout` still triggered despite active steering. Timeout handling now uses a dedicated `last_seen` watchdog with a longer grace window, separated from per-sample age validation. Focus, ESC and keyboard override checks remain strict.
+
+### V28 adaptive aggressive correction for high-speed turns · Installed
+
+Steering now scales correction authority with combined side error and speed. In aggressive conditions it shortens lookahead, increases side-error steering bias, lowers tap trigger threshold and allows larger tap durations up to 22 ticks. This is tuned for downhill and winding sections where sustained correction is expected.
+
+### V29 hard guardrail with elastic grace zone · Installed
+
+To prevent overcorrection from dropping the route while preserving strong recovery, steering now uses a two-zone lateral policy: an elastic grace zone for proportional correction and a hard lateral guardrail that ends the trial if exceeded. Tap authority scales up primarily outside the grace zone and is capped near center to reduce line-crossing overshoot.
+
+### V30 speed-banded correction profiles through 60 mph equivalent · Installed
+
+Hybrid steering now uses speed-banded profiles (roughly 15, 30, 50, 60 mph equivalent) to scale lookahead, path-angle gain, lateral-error gain, damping and maximum tap authority. This keeps correction responsive at higher speeds while preserving smoother centerline behavior at lower speeds.
+
+### V31 pure-pursuit + cubic grace + speed-damped PD + slew/EMA · Installed
+
+Auto-steer now follows a four-stage pipeline: speed-scaled lookahead target selection, cubic elastic grace shaping of angle error, speed-damped PD steering output, and frame-rate-independent slew-rate plus exponential smoothing for stick state. Existing route lookup and key injection hooks remain in place. Tunable constants are exposed at the top of `route_trial.py`.
+
+### V32 spline rail-assist and telemetry state scaffold · Installed
+
+Added an end-of-step rail-assist pass over spline projection data: elastic lateral pull, hard lateral clamp inside guardrail width, yaw alignment toward route tangent, and optional corner speed-cap toggle. Added per-frame `TelemetryState` fields derived from spline math: route distance, elevation, smoothed grade percent sampled 8m ahead, and ground speed along route tangent.
+
+### V33 analog steering milestone and QZ bridge wiring · Installed
+
+Latest live capture reached `route stop End of steering section` with continuous `vgamepad` steering. Added a minimal QZ WebSocket bridge for inbound speed or watts to analog trigger throttle and outbound grade updates from spline telemetry with `0.5%` deadband and `~1s` rate limit.
+
+### First live section · Self-interruption reproduced and patched
+
+GOG 2.51, V16, game foreground. Trial at 14.770 s, live acknowledgment 14.852, throttle 18.541. Last helper decision at 19.154 s, speed 1.72 and three right ticks. TurnX +1 at 19.178 then 0 at 19.204 with Interrupted tap. Nine decisions, peak error 0.142, progress zero. The availability check counted its own D key. On exit the hotel guide resumed. No evidence of throttle causing the cancellation.
+
+V17 installed and verified. Helper ignores only the direction it currently holds during that pulse. Mocks checked both directions, keyboard overrides and releases. Lua mock preserved the OFF reason. Reload CET, start a fresh pose capture and toggle the route once after live helper authorization. Verify repeated taps and release on the first straight before evaluating the bend. Stop capture and let the helper exit. Keep local traces private and remove after review.
+
+### V15 manual preview · Override diagnosed, offline turn recovered
+
+Rider manually drove the first right. At 11.715 s the 0.0703 stick magnitude exceeded the 0.05 manual takeover threshold. The preview exited after 33 decisions at progress 7.51, peak error 0.277, three proposed right taps and no key output. Capture continued to 44.258 s, 392 samples. No input errors, queue errors or drops.
+
+Replay the latest mounted poses and drive samples at recorded elapsed times starting at the 5.193 s route toggle. Use Follower on the first 226 points with no key output, including the observed raw speed above the live cap. First sustained right sequence at 26.368 s versus positive left_stick_x at 26.601 and TurnX at 27.043. First left correction at 29.877 while TurnX was still +0.2078, then neutral at 29.898. Peak absolute rider offset 0.871 between progress 140 and 180. Projection reached 222.09 at 37.337. Simulating the first section at steady 5 completed for three assumed steering gains 0.30, 0.38, 0.46. At 8 only 0.46 completed. No simulated keys were delivered.
+
+V16 confirms Preview before allowing manual steering and braking. Preview-only rows are rejected by live mode. First live trial must retain rider takeover and the existing speed cap. Reload V16 and verify installed mode in the next capture. Keep traces local and delete after review.
+
+### V14 first three runs · No eligible pair
+
+GOG 2.51, manualV12. Three captures at 21.217, 20.165 and 15.890 s. First window opened at 9.109 s near the line then exceeded the speed limit and passed the section at 12.763. Second opened at 7.536 and marker at 11.212 cancelled it. Third opened at 5.681 and passed the section at 10.578. All 45 sampled speeds in the third window exceeded 9. No start or recovery request, zero logged errors or drops. Helper stopped after review. Keep files local and remove after analysis. Repeat aiming for steady HUD In range at a parallel offset.
+
+### V13 manualV12 tuned pair · Live timing confirmed, residual drift
+
+Marker at 8.499 s. Left request at 8.729 s, side -1.52, speed 8.06. TurnX -1 at 8.764 then neutral at 8.896. Opposing request at 9.907 s at speed 8.54. TurnX +1 from 9.926 to 10.053 s (127 ms). Helper confirmed both releases and exited. No errors or drops. Next steering input at 13.161 s. Interpolate the temporary line offset between poses. Within ±0.25 from about 10.78 to 12.13 s, crossing at 11.50 s. At 2.58 s after release side was +0.455 and heading +2.51 degrees versus +0.353 and +2.14 previously. Larger initial offset and steeper approach prevent a controlled duration comparison. Keep traces local and remove after review.
+
+### V13 temporary reference · Live pair reached the line
+
+GOG 2.51. Manual ride with manualV12 reference. Marker 16.832 s, left request 18.526 s at side -0.67 and raw speed 8.07. TurnX -1 at 18.561 and neutral at 18.691. Right request 18.970, TurnX +1 at 18.990 and neutral at 19.091. Helper confirmed both releases and exited. Zero logged errors or drops. Heading relative to the fitted line declined from +4.97 degrees at 19.023 to +1.28 at 19.904. Offset reached +0.006 at 20.686 then +0.353 at 21.671. No subsequent TurnX in this capture. Rider reported good correction. Keep reference files and remove trial logs after review. Evaluate residual heading offline before repeated actuation.
+
+### V13 manual reference · Installed, paired ride pending
+
+GOG 2.51. Saved the original 180 mounted poses and latest 187 mounted poses separately under ignored local-data. Switch activeReference to original and reload CET to restore the original chord. The manualV12 fit uses 77 points from 12 through 75 units along that chord. Signed offset = 2.0789453 - 0.0055728444 × along. Normalize perpendicular error and heading in the shifted frame while keeping the original height and test endpoints.
+
+Lua 5.1 replay placed 77/77 within ±0.25 (mean absolute offset 0.067, maximum 0.185). Simulated one-unit offsets produced mirrored start and return requests. Installed file hash matched. Reload mods, record manual riding slightly offset and parallel, use the marker once in pair mode. Check Capture v13 reference=manualV12, releases, residual heading and drift. Let the helper exit and remove local trial traces after review. Preserve both reference files.
+
+### V12 manual guide ride · Consistent left offset
+
+Latest 20.301 s capture had 187 mounted poses with AutoDrive off and zero logged errors or drops. Installed logger hash matched. Apply routePose to samples 12–75 units along the straight. All 77 were left of the HUD chord, mean 1.842, median 1.899, range 1.485–1.976. None inside the 0.25 alignment band. Maximum absolute chord heading error 1.73 degrees. Keep trace local and remove after review. Check reference placement before tuning steering.
+
+### V10 paired recovery · Both taps verified, alignment incomplete
+
+GOG 2.51, two manual captures. First run had two rider overrides then a marker at 39.549 s. Right requested at 39.778 s, TurnX +1 from 39.809 to 39.945. Left requested at 40.262, TurnX -1 from 40.293 to 40.398. Helper confirmed releases and exited. Chord heading changed from -7.02 degrees at 40.368 to -3.98 at 40.795. Interpolated signed offset from the original 180 poses went from +1.213 at 39.734 to +0.045 at 40.999, -0.038 at 41.102 and -1.272 at 42.687. Next TurnX at 45.985. Second run expired at 9.670 s outside lateral limits. Neither logged errors or drops. Keep logs local for replay then remove after review. No repeat ride required before offline tuning.
+
+### V10 pinned AutoDrive comparison · No transition
+
+GOG 2.51, rider reported a similar stretch. Manual pin tracked from 0.017 s. AutoDrive first true at 2.242 s and first false at 24.380 s. Of 301 paired samples, 206 showed engagement with peak raw speed 25.10. Both traffic flags stayed false across the full 32.282 s. No errors or drops. Keep traces local and clear after review. Test a different road only as a separate coverage check.
+
+### V10 manual lane to shoulder · No transition
+
+GOG 2.51, rider reported riding along the road then pulling onto the shoulder. AutoDrive off throughout. Latest Capture v10 logged inLane=false trafficSlot=false at 0.018 s, no transitions or unavailable status through 40.143 s. 370 matched poses and speed samples, maximum gap 0.117 s, cumulative 3D travel 309.78 world units. No errors or drops. No independent shoulder timestamp. Keep traces local and remove after review. Compare with pinned AutoDrive as a separate control.
+
+### V10 rider window and lane observation · Installed, live trial pending
+
+GOG 2.51. Reload CET. With the helper off, toggle capture while riding manually from the sign. Inspect Capture v10 lane changes in driving-events.txt. Unknown or constant flags do not establish boundaries. For paired testing start a fresh capture with --pulse pair helper and tap the marker once with stick centered. Second press cancels while waiting. Five seconds to qualify, one pair maximum. Brake or steer to override. Stop capture and remove local traces after analysis.
+
+V9 replay using recorded poses and speeds with simulated marker times and mocked writes: a 33.021 s start skipped the slowing section. A 55.744 s start qualified right at 57.230 s, speed 6.47 and offset +0.95. Live input and resulting trajectory remain unverified. Lua checks also covered cancellation, timeout and manual override.
+
+### V9 straightening trial · Recovery skipped
+
+Manual controller coast on the same hotel straight. RIGHT requested at 33.890 s with raw speed 5.43. TurnX +1 at 33.935 and neutral at 34.068. Recovery aborted at 34.591 s outside limits. Speed fell from 3.26 to 2.87 between 34.517 and 34.621 s, bracketing the minimum of 3. No second helper tap. Interpolated original trace offset fell from 1.505 at 33.890 s to 1.096 at 35.871 s and 0.983 at rest at 39.270 s. Chord heading went from -1.29 to -5.46 degrees at 34.621 s. No errors or drops. Helper exited. Keep local traces for replay and remove after review.
+
+### V9 Las Palapas heading recovery · Live trial pending
+
+GOG 2.51. Reload CET and repeat manual capture near the first quarter of the hotel sign straight. Run steering_pulse.py with PID, mod directory and --pulse pair. One marker permits an initial 120 ms correction then at most one opposing 100 ms request. Require observed TurnX and release, approach angle, speed and segment checks. Cancel on brake, new steering input, interrupted updates, changed vehicle or timeout. Compare heading and lateral error after the second release. Stop capture and check both key releases. Delete local traces after review.
+
+Lua replay of the earlier ride selected right at 26.119 s, then left at 27.099 s (side +0.455, inward slope 0.0772). This validates timing only. Missing release, rider override and timeout checks passed. Python mocks covered mirrored pairs, repeated and orphaned requests and focus loss.
+
+### Las Palapas correction · Single tap passed
+
+GOG 2.51. Rider saw RIGHT requested at 26.119 s, along 74.52, side +0.97 and speed 6.76. TurnX +1 at 26.164 s and neutral at 26.294 s. Helper confirmed release and exited. Three earlier skips and three duplicate requests suppressed. No errors or drops. Interpolating the original 180-point reference by horizontal progress gives +1.058 at 26.134 s and +0.066 at 27.734 s before the next left input at 27.825 s. Heading relative to chord changed from -0.29 to -3.86 degrees. Later corrections confound settling. Keep traces local and remove after review. Next test heading recovery separately.
+
+### Las Palapas feedback retry · Installed
+
+First ride recorded nine skipped presses without errors or drops. At 18.505 s the nearest sample was 2.02 units left at 9.7 raw speed. Earlier samples near 14.6 s showed 1.6 left at 6.7. Waiting helper was disarmed. Reload CET, start capture at No Vacancy and check the start notification. Try the marker about a quarter down the line. Compare HUD, logged request, TurnX and heading. A request is not delivery confirmation. End capture and let the helper exit or expire. Remove traces after review.
+
+Lua 5.1 mocks checked both directions, alignment, speed, offset, segment end, inactive capture and duplicate suppression. Installed hash matched. Live HUD visibility pending.
+
+### Las Palapas one-shot · Reference accepted, live correction pending
+
+GOG 2.51 controller, departing No Vacancy sign. Latest trace: 180 mounted samples over 19.165 s, horizontal distance 105.78, rise 1.38, maximum absolute offset 0.266 from the endpoint chord. Retain the local reference until comparison, then remove local traces. Lua mock replay at raw speed 7 skipped all 180 samples. Mirrored offsets selected the opposite direction. Speed and segment rejection passed. Mock Windows dispatch sent one paired press and release per direction.
+
+Reload CET, repeat in the same direction with AutoDrive off, recording mounted. Press the marker once while coasting parallel and about one unit off the original line. Invoke steering_pulse.py with the current game PID, mod directory and --pulse route. Only along distances 12–75 and raw speeds 4–9 qualify. The 18-unit projected lateral error must be 0.65–2 in magnitude. Compare actual heading and cross-track error before and after release. Skipped taps require log review. No automatic countersteering. Stop capture and let the helper exit or expire.
+
+### Right pulse · Pass, GOG 2.51
+
+Marker 8.094 s, TurnX +1 at 8.146 s then zero at 8.271 s. Helper confirmed release and exited. No errors or drops. Interpolate XY heading at TurnX onset and 0.55 s later for both trials. Left +4.03 degrees at initial raw speed 7.31, right -3.70 at 6.71. One second changes were +4.25 and -3.99 degrees. Different starting speeds limit symmetry conclusions. The earlier 4.1 degree estimate used nearby samples.
+
+GOG 2.51, reload CET and repeat the left coast trial with space to the right. Use --pulse right after PID and mod directory. Expect TurnX +1 then zero and decreasing XY heading. The helper expires after five minutes or one attempt. Remove local request after review. Mock confirmed D down/up and opposite request rejection. Lua syntax passed and installed hash matched.
+
+### Apostrophe live left pulse · Pass, GOG 2.51
+
+Manual coast with AutoDrive off. CET marker and request at 10.348 s. TurnX reached -1 at 10.411 s and returned to 0 at 10.534 s (123 ms). Helper exited after release. XY heading rose from -140.79 degrees at 10.471 s to -136.67 at 11.014 s as raw speed decreased from 7.11 to 5.30. Rider observed a turn. No logged errors or drops. No right pulse or continuous tracking tested. Helper disarmed after one attempt. Keep files local and remove after review.
+
+### Apostrophe one-shot · Installed, live motion pending
+
+Parked CET marker appeared once at 2.285 s. Reload CET after updating the logger. Use python -B experiments/steering_pulse.py PID MOD_DIRECTORY --pulse with the current game PID and CyberCyclePose folder. Record a straight coast with AutoDrive off and tap the bound marker once while mounted as driver at 1–12 raw speed. Check driving-events.txt for pulse requested and compare with heading and TurnX. The helper waits five minutes and exits on one attempt. Remove pulse-request.txt after review. The marker can still record without a listener.
+
+Lua mock rejected idle, excessive speed, AutoDrive and inactive capture. Python mock verified stale rejection, check-only and one down/up pair. Installed hash matched. No controller brake detection by the external helper.
+
+### CET marker · Pending
+
+The parked Python check eventually detected F7 in focus and exited without sending input. Reload CET, bind steering test marker to an unused key and tap once while recording parked. Stop and verify one steering-marker in driving-events.txt. Keep traces local and delete after review. This binding only timestamps a request.
+
+### F7 trial · Trigger unconfirmed
+
+The helper was still waiting after the 34.856 s capture and was stopped manually. No pulse was issued. The logger captured controller TurnX including a positive turn at 19.804 s. This run cannot establish synthetic steering authority. Keep logs local and clear after review. Use python -B experiments/steering_pulse.py PID --check to verify foreground and F7 detection parked. Only --pulse enables steering.
+
+### Single keyboard steering pulse · Live validation pending
+
+GOG 2.51, V8 mounted logger and Windows Python. Verify vehicleSteerLeft maps to A. Run python -B experiments/steering_pulse.py with the running Cyberpunk PID. In free roam with AutoDrive off, capture a slow straight coast with stick centered and tap F7 once. Allow space on the left. Brake manually and end capture. Expect negative TurnX, neutral and increasing XY heading. Check pose even if controller actions are silent. The helper exits after one attempt or five minutes. Remove local traces after review.
+
+Mocked Python checks passed foreground rejection, normal release, focus loss and interrupted wait. Windows delivery and game response still require the live trial.
+
+### V8 moving controller trace · Direction check passed
+
+GOG 2.51, manual motorcycle controller ride over a hill. Latest elapsed block contained 431 mounted poses and 164 TurnX changes. Maximum mounted gap 0.123 s. Compare atan2(forward.y, forward.x) changes against held action values. Negative TurnX accompanied about 28 degrees left from 11.8–15.8 s. From 15.8–21.6 s heading changed about one degree while Z increased 13.1 units. Positive input accompanied 87 degrees right from 23.6–27.6 s, then negative input accompanied 72 degrees left from 33.5–39.3 s. Zero recorded errors or drops. Local traces can be removed after review. Lane position and synthetic input response remain unverified.
+
+### V8 isolated stick retry · Pass
+
+GOG 2.51, parked motorcycle, left then right stick sweep. Earlier attempt used triggers per rider. TurnX reached -1 at 2.349 s and zero at 4.405 s, then +1 at 6.083 s and zero at 8.199 s. Corresponding left_stick_x samples were -0.9949 and +0.9620. Zero errors or drops. Keep traces local and remove after analysis. Compare moving heading with TurnX next.
+
+### V8 controller check · Partial
+
+Latest 15.537 s capture showed left_stick_x at 14.219–14.263 s with values 0.0360, 0.2341 and 0. No negative or full-scale horizontal sample. Decelerate and Accelerate reached 1 at 4.307 and 8.448 s respectively. Raw speed ranged from -1.72 to 3.64. Zero reported errors or drops. Repeat with only the horizontal stick and no triggers. Keep logs local and remove after review.
+
+### V7 controller reference and V8 parked check
+
+GOG 2.51, controller ride around stopped cars. Latest pose block yielded 428 poses, 328.88 horizontal units and 369 previews. V7 reported 37 Accelerate and four Decelerate changes with zero input errors. No steering action passed the filter. Preserve as an avoidance trace only. Clear local logs after review.
+
+V8 installed with matching hash. Lua 5.1 mock passed unknown axis, zero release, cutoff and 500 extra row bound. Reload CET, park mounted, capture left stick left, center, right, center within 15 seconds. Verify signed action changes in driving-events.txt. If silent, compare rolling slowly before ruling out the callback.
+
+### V7 recorded steering reference · Installed
+
+GOG 2.51, CET reload while mounted, inspect driving controls, record a manual slow straight, gentle bend and straight exit with AutoDrive off. Note control device and bend direction. Stop capture after coming to rest. Compare driving-events.txt steering actions against pose heading and driving-api.txt input types. Delete local traces after review.
+
+Run node experiments/route.mjs with the path to captures.txt. The latest pre-V7 trace produced 170 offline curvature estimates from 197 poses using eight horizontal world units of lookahead. Node passed seven tests including mirrored bends, gap rejection and straight travel. Lua 5.1 syntax passed and installed hash matched. This checks geometry only. Live steering authority remains open.
+
+### V6 autonomous command trial · GOG 2.51
+
+Parked inventory resolved AIVehicleDriveToPointAutonomousCommand with minSpeed, maxSpeed and forcedStartSpeed floats. Pinned AutoDrive first true at 4.914 s and false at 17.837 s. Each of the exact type and two base queries returned no match and executing=false across 24 active and 17 inactive checks. Zero reported errors or drops. No live speed limits obtained. Keep logs local and remove after review. Next verify independent steering authority on a recorded path.
+
+### Autonomous update result and V6 comparison
+
+GOG 2.51 parked driving-api.txt (201361 bytes) resolved AIDriveToPointAutonomousUpdate with minSpeed and maxSpeed floats, targetPosition, minimumDistanceToTarget, driveDownTheRoadIndefinitely and clearTrafficOnPath. CreateCmd returns AIVehicleDriveToPointAutonomousCommand. Field units and live use unknown. No setter called.
+
+Reload CET, inspect driving controls parked mounted, then capture three seconds parked, 10–15 seconds pinned AutoDrive, brake and five seconds stopped. Check Capture v6 in driving-events.txt and driving-api.txt for the specific command and readable bounds. Remove local traces after review. If unavailable, prioritize recorded-line steering feasibility.
+
+### Autonomous update inventory · Installed, pending live report
+
+GOG 2.51. Reload CET mods, park mounted with AutoDrive off and press inspect driving controls once. Check driving-api.txt for AIDriveToPointAutonomousUpdate and AIDrivePatrolUpdate. Compare exposed speed fields, units and setters. Record Unknown or errors separately. Delete the local report after review. Lua 5.1 mock verified report output with a missing comparison type. Installed hash matched.
+
+### V5 stock command comparison · GOG 2.51
+
+Mounted parked, engaged pinned AutoDrive then braked. Latest Capture v5 had first true at 4.503 s, Decelerate at 22.990 s and first false at 23.126 s with raw speed 23.37. Each of AICommand and AIVehicleCommand returned no match and executing=false for 34 engaged and 23 inactive queries. No logged errors or drops. No target was readable through these lookups. Native controller state and transient commands remain possible. Keep local traces private and remove after review.
+
+### V5 command comparison · Installed, live trial pending
+
+GOG 2.51. Reload CET and start pose capture parked on the motorcycle with a distant pin. Wait three seconds, engage AutoDrive for 10–15 seconds, brake to rest and wait five seconds before ending capture. Check the latest Capture v5 in driving-events.txt against drive.txt. Look for a new command type during engagement and inspect its speed fields. Both base queries include subclasses. The execution flag applies to the base query and can describe a different matching command. An empty result cannot exclude native steering. Record errors and remove local traces after review.
+
+Lua 5.1 mock passed parked, engaged and cancelled transitions, polling throttling, one report per type and lookup errors. Installed file hash matched. Live command visibility remains unknown.
+
+### Parked driving agent inventory result · GOG 2.51
+
+Mounted report (199,453 bytes) resolved AIVehicleAgent and AIVehicleCommand. GetEnqueuedOrExecutingCommand and IsCommandExecuting take a CName and inheritance flag. GetInitCmd describes initialization only. AIVehicleDriveToPointCommand, AICommandEvent, AIVehicleDriveOnSplineCommand and AIVehicleStopCommand returned Unknown. No verified live speed setter. Next compare queued and executing vehicle command types before and during AutoDrive. Keep the report local and remove after review.
+
+### Driving agent inventory · Pending
+
+GOG 2.51 vehicle-api.txt reports GetAIComponent returning AIVehicleAgent. Reload CET, stay mounted at rest with AutoDrive off and press inspect driving controls once. Check driving-api.txt for the mounted agent, AIVehicleDriveToPointCommand fields and active command accessors. Record missing or Unknown results. Remove local inventory after review. No command creation or vehicle changes.
+
+### V4 manual brake approaching pin · GOG 2.51
+
+Rider tapped brake approaching a tracked pin. Last true at 44.987 s, first Decelerate at 45.004 s, first false at 45.091 s at 12.97 raw, final release at 45.130 s. Pin distance bracketed exit at 53.77 and 49.80 horizontal units. First absolute speed below 0.2 after exit at 53.576 s. Pin still tracked at 56.406 s at 15.77 units. Zero errors or drops. Exit was farther out than the automatic trial's 16–22 units. The final position demonstrates that proximity at rest alone is ambiguous. Keep logs local and clear after review.
+
+### V4 uninterrupted arrival · GOG 2.51
+
+Rider let pinned AutoDrive finish. Latest 812 drive rows showed engagement at 3.602 s, first false at 79.735 s at 21.55 raw speed, no Decelerate, zero reported errors and drops. Pin tracked at 22.24 horizontal units at 79.523 s and 15.55 at 79.837 s. First missing at 80.795 s, 0.25 from last observed pin. Absolute speed first below 0.2 at 82.402 s. Final distance from the last pin was 10.03 at 87.953 s. Keep traces local and remove after review. Compare with a manual cancellation close to the pin before relying on proximity.
+
+### V4 moving brake · Pass, GOG 2.51
+
+Pinned motorcycle, rider tapped brake before destination. Latest Capture v4 showed HoldAutodrive release at 4.520 s, mode true at 4.555 s. Last true 17.907 s at 19.978 raw. First Decelerate 17.927 s, first false 18.007 s at 19.988 raw with tracked pin 1377.60 horizontal world units away. Input briefly bounced to zero then back to full before final release at 18.027 s. Pin remained tracked through 23.637 s. No input errors, queue errors or drops. The 80 ms offset is sampled, not exact input latency. Keep logs local and remove after review. Compare an uninterrupted arrival with this logger.
+
+### V3 parked result and V4 moving check
+
+GOG 2.51. Decelerate rose to 1 and returned to 0 at 2.996 s with zero input errors. Raw speed reached -0.264 while parked. Map inventory exposed GetManuallyTrackedMappinID and GetMappin. V4 Lua mock passed tracked distance and missing-pin fallback. Installed hash matched. Reload CET, record a pinned AutoDrive ride and tap brake while moving far from the destination. Check pin distance, input and mode timing. Clear local traces after review. Missing pin alone cannot prove arrival.
+
+### V3 parked input and navigation inventory · Installed
+
+GOG 2.51, reload CET mods. Park mounted with AutoDrive off and a custom pin set. Run the driving controls hotkey. Start pose capture, wait two seconds, press and release the normal brake, wait two seconds and stop capture. Look for map methods in driving-api.txt and brake transitions in the newest Capture v3 block of driving-events.txt. Record missing hooks, inputErrors or absent actions. Delete local reports after analysis.
+
+Lua 5.1 simulated callbacks logged brake press and release, suppressed duplicate input and excluded Jump. The mock map report survived an unavailable navigation getter. Installed file hash matched the workspace. Live player action coverage and map getters remain unverified.
+
+### Timeline v2 · Two live rides, GOG 2.51
+
+Rider reported early manual takeover then apparent pinned arrival on a different run. Split drive.txt on elapsed resets and match the latest two Capture v2 blocks by mode times. Both had zero logged errors and drops. Maximum drive gaps were 0.162 and 0.130 seconds. Keep raw logs local and remove after review.
+
+| Trial | Rows | First true to first false (s) | Mounted / total callbacks | Raw speed at exit | Seconds to first absolute speed below 0.2 after exit |
+| --- | --- | --- | --- | --- | --- |
+| Manual | 559 | 3.442–54.269 | 1 / 11581 | 22.01 | 6.917 |
+| Apparent arrival | 819 | 5.508–83.443 | 7 / 8978 | 24.60 | 3.323 |
+
+Both had entAnimExternalEvent within 0.12 s before the first false. The second had window, audio and animation events before engagement. Neither logged a mounted destination event. Different routes and rider inputs confound braking comparisons. Next inspect independent navigation status and input around disengagement. No verified arrival classifier.
+
+### Event timeline v2 · Installed, live validation pending
+
+On GOG 2.51 reload all mods. Start capture while parked on the motorcycle, wait two seconds, engage pinned AutoDrive and let it finish. Wait five seconds at rest before stopping capture. Repeat on the same road with manual braking for comparison. Inspect the latest Capture v2 block in driving-events.txt alongside drive.txt. Expect mounted event names and false, true, false mode markers. Event times use the most recent update and mode is sampled about every 0.1 s. Check errors and dropped groups before interpreting absence. Remove local logs after review.
+
+Windows Lua 5.1 mock via OBS lua51.dll passed simulated mode transitions, repeated events, other-vehicle exclusion and second capture reset. Installed init.lua matched repository SHA-256. Actual CET name conversion and event coverage remain open.
+
+### Stock event observation result · GOG 2.51
+
+On-foot start, mount, pinned motorcycle AutoDrive and brake. One mount and 1,775 queue callbacks, zero logged processing errors and no matching mounted vehicleDriveToPointEvent. Of 349 drive samples, 205 showed engagement from 12.228 to 34.365 s. First false after takeover at 34.471 s. Native dispatch and other receivers remain unobserved. Next inventory event type names during mode transitions to identify other candidates. Keep traces local and remove after review.
+
+### Stock event observation · Pending
+
+Build 2.51. Start on foot next to the bike, capture, mount, engage pinned AutoDrive, brake and stop capture. Compare driving-events.txt with drive.txt. The mounting callback checks observer activity independently. A zero queue count leaves queue visibility unverified. Even a working queue may miss native dispatch. Record CET errors and remove the local event file after review. Reload the previous logger to remove observers.
+
+### Driving inventory result · GOG 2.51
+
+The parked hotkey produced 171,538 bytes in driving-api.txt. vehicleDriveToPointEvent exposes targetPos (Vector3), useTraffic (Bool) and speedInTraffic (Float). vehicleAutoDriveSystem and AIVehicleDriveToCommand resolved as Unknown. No confirmed live target setter or arrival callback. Next observe whether the event fires during stock pinned AutoDrive and compare its fields with the drive trace. No commands issued. Keep the report local and remove after review.
+
+### Driving controls inventory · Pending
+
+GOG 2.51 with CET. Reload the mod and bind CyberCycle: inspect driving controls. Press once in free roam with overlay closed while parked. Inspect driving-api.txt for speed, route and cancellation methods. Candidate type names are speculative. Record unavailable types separately. Remove the local report after analysis. This invokes no vehicle commands.
+
+### Pinned arrival without rider braking · GOG 2.51
+
+Rider let stock AutoDrive finish. Latest elapsed-time block had 578 paired poses and drive readings. Mode was true at 4.387–55.275 s. Bend minima were 10.36 and 10.18 raw, peak 25.06 at 31.018 s. First false at 55.381 s with speed 22.16. Absolute speed first below 0.2 at 58.628 s after 37.16 world units. Last 20 samples displaced 0.22 units net. Arrival was reported by rider, with no destination event logged. Keep files local. Next distinguish destination completion from manual cancellation.
+
+### Badlands HUD clarification
+
+Rider confirmed 65 mph at cruise. The final 22.092 raw reading would imply about 2.94 displayed mph per raw unit if simultaneous. No synchronized HUD timestamp exists. Check another cruising speed before adopting any conversion.
+
+### Stock AutoDrive telemetry · GOG 2.51
+
+Reload CET logger, start parked, engage pinned AutoDrive and brake. Split drive.txt and captures.txt on elapsed time resets. City trial had 223 rows and a negative speed transient before deactivation. Badlands trial had 302 matched rows. Mode read true from 7.171 through 24.631 s and false at 24.740 s. Peak raw speed 25.061, final engaged speed 22.092. Median 3D displacement per update second divided by raw speed was 1.00035 from 14–24 s. After cancellation the first absolute speed below 0.1 occurred at 28.945 s, 37.05 world units later. Rider saw 65, units unknown. No brake input timestamp or verified road speed limit. Keep traces local and remove after review.
+
+### Mounted inspection retry · Pass
+
+Build 2.51 exported 78,298 bytes of vehicle type information while parked. Found IsAutoDriveModeEnabled and GetCurrentSpeed, plus timed brake methods. No direct target speed setter identified on this type. Next record drive.txt (elapsed seconds, mode flag, raw speed) during a pinned ride and brake takeover. Compare against pose displacement and HUD before assigning units. Remove the local files after analysis.
+
+### Mounted API inspection · Pending
+
+Starting capture on foot and mounting later produced pose rows through 16.717 seconds but no report. The first implementation checked only at toggle time. Retry with inspection on the first mounted sample, including when recording begins on foot.
+
+GOG executable product version 2.51. Start pose capture already mounted and stationary with overlay closed. Stop after five seconds. Inspect vehicle-api.txt for speed or AutoDrive methods. Missing symbols are inconclusive because the controller may live elsewhere. If inspection fails, record console error. Remove the local report after analysis.
+
+### Stock motorcycle AutoDrive · Rider observation
+
+GOG PC with CET. Set a map pin beyond two bends and engage AutoDrive. Rider reported both bends completed hands-free. Separately pressing either accelerator or brake disengaged automation. Ordinary throttle cannot supply effort while retaining stock steering in this setup. Exact build, model and speeds were not recorded. No additional mod to remove. Next inspect speed control independently of rider inputs.
+
+### Mounted pose and in-session export · Pass
+
+GOG CET CyberCyclePose, manual winding hill ride with lane deviations. Expected mount, changing position and forward vector, then dismount. Read captures.txt while running. Of 730 rows, 275 were unmounted and 455 consecutive mounted poses spanned 3.272–52.207 update seconds. Maximum mounted interval was 0.141 s. Summed 3D displacement was 601.92 world units and Z ranged from 139.44 to 161.73. Forward vector lengths stayed within 0.000007 of unity. Use for geometry tests only. No lane boundaries or control authority established. Keep the raw trace local.
+
+### CET on-foot capture
+
+GOG with CET, overlay closed during hotkey presses. After exit the mod log contained 21 unmounted samples over 2.236 update seconds bracketed by both toggles. Mounted pose remains unverified. The revised logger appends a block to captures.txt in the mod folder on stop or after 300 update seconds. Check the saved count in the console before reloading. A new block starts when elapsed time resets. Delete the local capture file after review. In-session export still needs live verification.
+
+### Wake after idle shutdown · Pass
+
+With QZ still open, the rider resumed hand pedaling. The same subscription changed from zero at 15:21:22 UTC to 31 rpm and 19 W at 15:21:26 UTC, then 33 rpm and 20 W at 15:21:37 UTC. No client reconnect was required. Actual time from first pedal stroke to receipt is unknown.
+
+### Merach idle shutdown · QZ iOS 2.21.6
+
+Leave the self-powered bike idle with QZ open and observe DirCon 0x2AD2. The rider reported shutdown before 15:20:23 UTC on 2026-12-29. Through 15:20:36 UTC, notifications continued at about 1 Hz with zero speed, cadence and power, indistinguishable from the preceding stationary samples. The decoder does not expose a bike-link flag. This checks idle shutdown only. Loss during positive effort remains untested. The local observer closes after 15 minutes.
+
+### Merach via iPhone QZ 2.21.6 · Partial pass
+
+Run `node experiments/dircon.mjs HOST 36866` with the phone LAN address replacing HOST. Expect 30 seconds of receipt times and indoor bike values. The socket closes automatically. No resistance commands or saved files. Use `node --test tests/*.test.mjs` for regression checks.
+
+Hand pedaling yielded 24 rpm and 13 W rising to 48 rpm and 30 W. After stopping, cadence and watts reached zero as speed declined from 6.17 to 5.46 km/h. A second run returned 30 samples in 30 seconds. Four offline tests passed. Only the observed 0x0264 layout is supported. No calibration, power provenance or bike disconnect conclusion. Repeat with normal pedaling and compare QZ display before testing bike loss.
+
+GOG CET scripting log confirmed mod load and hotkey registration. The first print-only trial left an empty mod log. Retry with explicit spdlog output. iPhone QZ 2.21.6 did not connect on candidate port 6666. Server settings remain unknown.
+
+Neither application was detected running during setup. The default Steam library did not list Cyberpunk. For each run record versions, exact setup, expected versus observed transitions, failure details and cleanup here. Pose access, automatic steering, braking, S29 signal validity and loss handling are untested.

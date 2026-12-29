@@ -8,7 +8,7 @@ React and TypeScript inside Tauri with Rust for I/O are candidates. Keep physics
 
 For a first version exchange major version, session ID and capabilities before enabling movement. Reject incompatible versions and unknown control modes. Use sequence numbers per stream, capture time with clock domain, units and validity. Measure expiry on a local monotonic clock and bound upstream delays before accepting remote samples. Drop reordered or expired commands. Reconnect with a new session and explicit rearm.
 
-Companion sends target speed and release. Mod reports mounted state, pose and actual speed. Both ends expire control independently. Prefer loopback if supported. A QZ device on a LAN may require a separate connection. Restrict control to the paired session.
+Companion selects a route revision and sends expiring target speeds or stop. The game side owns steering and braking locally and reports route progress, fault state, mounted state, pose and actual speed. Both ends expire control independently. Prefer loopback if supported. A QZ device on a LAN may require a separate connection. Restrict control to the paired session.
 
 ## Offline tests
 

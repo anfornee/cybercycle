@@ -9,3 +9,143 @@ Record date, status, reason and consequences. Append superseding entries and lin
 - Accepted · Record world paths first to avoid a dependency on a road graph. Keep GPS separate to preserve export meaning.
 - Proposed · React, TypeScript, Tauri, Rust and CET Lua. Revisit after transport and vehicle probes. Native C++ requires evidence of a gap.
 - Open · Select transport, power source, game control method, load envelope and distribution license after evidence review.
+
+## Phase 0 follow-up · Proposed
+
+**Accepted scope change** · Hands-free tracking on one prepared road is required for milestone 1. Manual steering is acceptable for developer capture only during the MVP workflow. A rider should be able to focus on pedaling. See the [game research](RESEARCH.md) for open control questions.
+
+Use stock QZ first. Inspect a separate checkout pinned to the installed release if documentation is insufficient. Fork only for a reproducible upstream gap requiring a maintained patch.
+
+## Phase 1 · Accepted
+
+Exclude the helper's own key only during its tap. Preserve checks before and after, opposite steering and braking. Retain the stop reason on the HUD until capture ends.
+
+Use the archived rider trace for the first turn comparison. Allow manual controls only after the read-only helper confirms preview. Retain live override behavior and reject preview-tagged telemetry in live mode.
+
+Move from the marker-triggered pair to rider-enabled steering along the recorded loop. Store the original trace separately and advance by measured position. Use a consistent simulated cruise with a bend cap. Bound initial live trials to the first 225 units with manual propulsion and braking.
+
+Keep V14 geometry and speed limits for comparison. Exclude captures without a sent correction from duration evaluation.
+
+V14 uses a bounded angle and speed estimate for one opposing tap. Keep initial steering and cancellation gates unchanged. Validate straightening before repeated corrections. Route selection is sufficient for normal riding, including default turns at junctions.
+
+Compare approach angle at recovery alongside speed before changing return timing again. The two manualV12 trials began at different lateral offsets.
+
+Trial 120 ms for the opposing tap only at raw recovery speeds 8–9. Preserve the 100 ms baseline elsewhere and the original one-pair limit. Compare sustained drift and heading in game before widening the range.
+
+Retain the temporary line for heading analysis. Assess the offset after crossing before allowing repeated correction pairs.
+
+Temporarily select manualV12 for the HUD and steering together. Preserve the original chord and both local traces. Keep the test gates fixed longitudinally.
+
+Review line placement with the rider before treating the manual offset as a controller error.
+
+Keep the V12 guide for manual alignment trials before the next live steering correction.
+
+Show a positioning hint during mounted capture outside the guide corridor. Disable a failing draw callback for the rest of the capture and record the first error.
+
+Show the test line and motorcycle together during manual capture. Keep the guide observational. Evaluate ordered checkpoints for future route progress alongside dense recorded steering samples.
+
+Replay the paired trace before another controller trial. Evaluate residual heading and sustained offset after release alongside the minimum error.
+
+Continue recorded-line tests without requiring traffic flags. Pinned motorcycle navigation succeeded while both flags stayed false.
+
+Keep both traffic flags diagnostic only. The first manual shoulder test showed no transition, so use measured path offset for steering.
+
+Use a five-second rider-enabled window with a speed trend check. Log traffic lane flags for observation only. Keep steering geometry independent of unverified lane status.
+
+Prefer a rider-enabled trigger window over requiring a precise marker instant for the next probe. Retain cancellation on low speed.
+
+Bound heading recovery to one opposing tap within 2.1 seconds of the marker, gated by observed release and current convergence. No repeated steering loop.
+
+Score lateral convergence and heading recovery separately. Begin straightening before crossing the line to account for steering response delay.
+
+Show immediate request or skip feedback on the HUD. Allow another try after a skip but limit successful request writes to one per capture.
+
+Use one rider-triggered direction decision on the Las Palapas chord. Skip aligned poses and large deviations. Evaluate heading and offset before repeated corrections.
+
+Compare steering trials at equal offsets from TurnX onset. Keep a common initial gain pending matched-speed repetitions.
+
+Require the armed direction and CET request to agree so an outdated logger cancels the attempt.
+
+Retain the one-shot digital input path for a mirrored right trial before considering repeated corrections. Calibrate against observed motion.
+
+Replace F7 polling with a short-lived CET file request triggered during recording. Ignore preexisting requests at helper startup.
+
+Use a rider-assigned CET marker to timestamp steering requests on the pose clock.
+
+Verify trigger reception with a parked check before repeating the moving pulse. Require an explicit helper mode.
+
+Use a rider-triggered keyboard pulse to test basic steering authority before graded control. This only checks a digital input.
+
+Invert the sign of left-positive XY curvature when comparing with TurnX. Validate gain and delay separately before commanding steering.
+
+Retain TurnX and left_stick_x after the discovery window to compare normalized steering with stick movement over longer rides.
+
+Require both directions and return to neutral before using an observed axis as a steering reference.
+
+Keep the detour trace for input research. Test traffic suppression separately from steering so a recorded detour does not become the intended lane.
+
+Compare manual inputs with offline steering geometry before enabling steering writes. The earlier automatic trace can validate parsing and geometry but cannot establish input authority.
+
+Pause command polling after V6. Prioritize recorded-path steering feasibility because the exact lookup also missed active AutoDrive.
+
+Try the exact command returned by the autonomous update type once before shifting to recorded-path tracking. Pace remains a physics output. A speed ceiling alone cannot demonstrate effort-driven coasting and stopping.
+
+Inspect the autonomous update alongside the patrol type to distinguish shared fields from route-specific candidates.
+
+Deprioritize polling AI command families for pace. Investigate the autonomous driving update type before attempting vehicle writes.
+
+Poll vehicle and general AI command families every half second and at sampled mode changes. Keep the matched handle state distinct from the family execution flag.
+
+Inspect queued and executing commands separately. A queued command may be waiting and cannot by itself prove control of the motorcycle.
+
+Inspect the mounted AI agent for an existing pace command before issuing any replacement route. A replacement could change steering ownership.
+
+Preserve observed rider takeover through coast-down even when the final position is close to the pin.
+
+Treat pin proximity and subsequent tracking loss as supporting arrival evidence. Give rider input priority and check actual rest separately.
+
+Use positive Decelerate during forward AutoDrive as takeover evidence even if released before the next mode sample. Do not infer arrival from missing input alone.
+
+Interpret Decelerate in context of signed speed. Retain the last pin distance reference during a capture if tracking clears.
+
+Validate brake input at rest before comparing moving takeovers. Inventory map methods before selecting a destination reader.
+
+Do not classify arrival from animation event count or braking duration. Investigate navigation state and rider input independently.
+
+Log event types for the sampled mount across the ride so late mode changes retain preceding context. Group consecutive repeats per update and report dropped groups at the 10,000-row event threshold.
+
+Defer speedInTraffic changes. Identify events associated with observed AutoDrive transitions first.
+
+Count mounting and queue callbacks separately so a silent observer cannot be mistaken for proof that AutoDrive bypasses the destination event.
+
+Check stock use of vehicleDriveToPointEvent before considering it for pace control. Field presence alone cannot establish live control.
+
+Use a separate inspection hotkey so controller discovery requires no driving or repeated pose capture.
+
+Track actual stopping separately from AutoDrive engagement. Require independent evidence before labeling a disengagement as successful arrival.
+
+Check a second steady speed against the 65 mph observation before choosing a HUD conversion.
+
+Keep observed raw speed in world units per update second pending HUD calibration. Use Badlands as the first baseline for the next controller comparison.
+
+Capture mode and raw speed separately to preserve existing pose rows and verify takeover before testing commands.
+
+Inspect once per capture at the first mounted sample to support both starting positions.
+
+Inspect the mounted type before attempting speed changes to keep the stock AutoDrive baseline reproducible.
+
+Preserve manual accelerator and brake takeover. [Both cancel AutoDrive](../experiments/PHASE1.md), so investigate independent speed targets before considering custom steering.
+
+Use the winding hill trace for geometry checks only. Require a separate clean reference for steering evaluation because rider deviations would become steering targets.
+
+Export bounded pose captures on stop to allow inspection while the game stays open. Keep CET logging as fallback.
+
+Keep the observer subscribed through idle zeros so it can detect renewed effort. Recovery of telemetry alone cannot rearm vehicle control.
+
+Treat DirCon packet arrival as evidence of QZ transport availability only. [Idle shutdown](../experiments/PHASE1.md) showed that updates can continue after the bike powers down.
+
+Exclude drafting at the rider's request. Nearby traffic and other riders never reduce aerodynamic drag.
+
+Use QZ DirCon notifications for the first telemetry probe. The installed iPhone build exposed live cycling data without MQTT or a fork.
+
+Begin with independent read-only probes and dependency-free Node experiments. Keep the game logger isolated from bike data until steering and braking are proven.

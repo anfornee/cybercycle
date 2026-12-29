@@ -2,7 +2,7 @@
 
 Ride through Night City on an indoor bike. The goal is a local simulator where pedaling drives a vehicle and hills change physical resistance.
 
-**Phase 0 · Documentation only.** No runnable application yet. Phase 1 requires explicit instruction.
+**Phase 1 · Feasibility in progress.** Start with the [local testing guide](experiments/PHASE1.md). The probes run independently.
 
 Start with the [vision](docs/VISION.md), [milestones](docs/ROADMAP.md), [research evidence](docs/RESEARCH.md) and [decision log](docs/DECISIONS.md).
 

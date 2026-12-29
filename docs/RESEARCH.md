@@ -10,7 +10,152 @@ Initial review, 2026-12-28. These links identify starting points. No hardware or
 - [RED4ext](https://github.com/WopsS/RED4ext) — Candidate native extension framework if Lua experiments fail.
 - [WolvenKit](https://wiki.redmodding.org/wolvenkit) — Investigate later asset import and packaging.
 
+## QZ telemetry candidate
+
+The [upstream WebSocket guide](https://raw.githubusercontent.com/cagnulein/qdomyos-zwift/master/docs/40_web_socket_api.md) describes a default workout event roughly once per second and shows speed and watts. This is a sample contract on a moving branch. Installed platform support, endpoint, field freshness, S29 power provenance and behavior on bike loss remain unknown. Check the matching release before connecting.
+
+## Hands-free riding · Desk research
+
+- [CDPR update 2.3](https://www.cyberpunk.net/en/news/51674/update-2-3-patch-notes) documents on-road AutoDrive to a pin or objective and free roaming without a destination. Combat and heavy damage disable it. The motorcycle mention under paint customization does not establish AutoDrive support for our chosen bike. No precise trace or speed API is established by these notes.
+- [Night City ADS](https://github.com/usermbzlj/night-city-ads#readme) describes pin-based driving with a configurable speed target. Its controls section says throttle or braking exits the mode. This suggests testing a speed setpoint before trying to layer throttle over automation. Confirm bike support, minimum speed, stop behavior and callable interfaces independently.
+- [NightCoop vehicle input experiment](https://github.com/xamionex/NightCoop-IDriveWithYou/blob/main/README.md) describes forwarding throttle, brake and steering for cars. Its [compatibility notes](https://github.com/xamionex/NightCoop-IDriveWithYou/blob/main/NexusMods.bbcode) describe build-specific input offsets. This is a native integration precedent with patch maintenance costs. Motorcycle behavior remains open.
+- [CET lifecycle guidance](https://wiki.redmodding.org/cyber-engine-tweaks/upgrade-guide) covers observing actions and accessing the player during updates. Inspect the installed build for pose and command availability. Observation alone cannot establish write authority.
+
+These are published claims and design leads. Record exact revisions and review licenses before adopting dependencies or code.
+
 ## Evidence and release review
+
+[First live attempt](../experiments/PHASE1.md) recorded a right key press and immediate release. Simulated held-key feedback reproduced the helper conflict.
+
+[Manual first turn replay](../experiments/PHASE1.md) recovered pose tracking after an unintended preview override. Proposed turn timing on rider poses cannot validate autonomous steering response.
+
+[Long loop replay](../experiments/PHASE1.md) covered both steering directions at fixed and bend-aware speeds. The recorded path tests projection, while the simulated delay and steering gain are assumptions pending live measurements.
+
+[Three V14 captures](../experiments/PHASE1.md) showed that the end-of-section message hid earlier pacing constraints. No return timing was tested.
+
+[V14 two-ride fit](../experiments/PHASE1.md) uses comparable return speeds and different approach angles. It cannot identify speed dependence independently. Use the same temporary line for a live comparison.
+
+[Tuned live comparison](../experiments/PHASE1.md) showed a 127 ms observed return and residual drift with a larger initial error. The earlier projection assumed an identical approach.
+
+[Recovery timing projection](../experiments/PHASE1.md) uses the measured V13 return turn as a local gain estimate. Live response at 120 ms remains open.
+
+[V13 manual reference trial](../experiments/PHASE1.md) reached the fitted line with a smaller residual angle than the previous paired ride. Starting errors and speeds differed.
+
+[V13 reference replay](../experiments/PHASE1.md) verified the manual fit on its training samples. Independent ride alignment remains untested.
+
+[Manual HUD ride](../experiments/PHASE1.md) showed a persistent left offset despite a nearly parallel heading. Physical lane center remains unknown.
+
+Rider confirmed [V12 HUD visibility](../experiments/PHASE1.md) in game after the compatibility fix.
+
+[V11 live log and V12 replay](../experiments/PHASE1.md) showed the installed CET environment lacked the bit global used by the first HUD mock. Verify actual visibility separately.
+
+[CDPR Update 2.1](https://www.cyberpunk.net/en/news/49597/update-2-1-patch-notes) confirms replayable races. The local vehicle and driving reports did not expose a race checkpoint interface by name. [Local route gates](ROUTE_BUILDER.md) can be tested with pose data alone.
+
+[Line guide replay](../experiments/PHASE1.md) uses the [CET ImGui bindings](https://github.com/maximegmd/CyberEngineTweaks/blob/master/src/sol_imgui/README.md). Verify readability with the overlay closed.
+
+[V10 paired trial](../experiments/PHASE1.md) showed residual inward heading after both taps, followed by a line crossing. Comparing pose to the reference distinguishes momentary proximity from sustained tracking.
+
+[Pinned comparison](../experiments/PHASE1.md) found the same false flags during active AutoDrive as during manual travel. Neither indicated navigation engagement in these runs.
+
+[Manual road-to-shoulder trial](../experiments/PHASE1.md) found neither traffic flag distinguished the two surfaces on the tested motorcycle.
+
+GOG 2.51 vehicle-api.txt exposes IsInTrafficLane and HasTrafficSlot as boolean queries. [V10 trial](../experiments/PHASE1.md) checks their behavior. [Night City ADS](https://github.com/usermbzlj/night-city-ads) describes a lane corridor layered on stock navigation. Neither source establishes a player-accessible lane centerline.
+
+[V9 ride](../experiments/PHASE1.md) slowed below the recovery floor before reaching the straightening point. Rider reported difficulty maintaining speed and alignment together.
+
+[V9 replay](../experiments/PHASE1.md) identified an opposing tap opportunity before the line crossing. Resulting heading requires a live ride.
+
+[Las Palapas live correction](../experiments/PHASE1.md) reduced lateral error before the next steering input. Neutral input did not restore parallel heading.
+
+[First route attempt](../experiments/PHASE1.md) recorded nine rejected requests. Check native HUD feedback with CET closed on the next run.
+
+[Las Palapas recording](../experiments/PHASE1.md) stayed within 0.266 horizontal units of the reference chord. Replay verified no requests on the original line at simulated test speed.
+
+[Paired steering pulses](../experiments/PHASE1.md) yielded opposite heading changes and neutral release in both directions. Speed dependence remains unresolved.
+
+Local r6/config/inputUserMappings.xml maps vehicleSteerRight to IK_D. [Right pulse](../experiments/PHASE1.md) checks the live mapping.
+
+[Live left tap](../experiments/PHASE1.md) confirmed external digital input reached TurnX and neutral with a corresponding left heading change.
+
+[Parked marker check](../experiments/PHASE1.md) confirmed an apostrophe timestamp in Capture v8. Live delivery of A remains unverified.
+
+[F7 follow-up](../experiments/PHASE1.md) verified one focused press in check mode. Original ride timing remains unknown.
+
+[F7 trial](../experiments/PHASE1.md) ended with the helper still waiting. Game response to a delivered pulse is unknown.
+
+Local r6/config/inputUserMappings.xml maps vehicleSteerLeft to IK_A by default. [One-shot trial](../experiments/PHASE1.md) checks actual response with the controller connected.
+
+[Moving controller trial](../experiments/PHASE1.md) showed negative TurnX with increasing XY heading and positive TurnX with decreasing heading on the tested motorcycle.
+
+[Isolated stick retry](../experiments/PHASE1.md) confirmed signed TurnX and neutral releases. Vehicle response to programmatic input is still unknown.
+
+[V8 input trial](../experiments/PHASE1.md) exposed left_stick_x but lacked a bidirectional sweep. The action also coincided with popup_axisX, so vehicle steering ownership remains unverified.
+
+[Ghost Mode](https://www.nexusmods.com/cyberpunk2077/mods/38596) advertises ambient traffic and crowd removal. Compatibility, existing queues and scripted vehicles need testing. [Controller reference](../experiments/PHASE1.md) included obstacle avoidance.
+
+[Recorded steering reference](../experiments/PHASE1.md) produced offline curvature estimates. The installed motorcycle report lacked a clear steering setter. Test action visibility before choosing an input adapter.
+
+[V6 live result](../experiments/PHASE1.md) confirmed three declared speed fields but no readable command instance on the monitored agent.
+
+[Parked update inventory](../experiments/PHASE1.md) resolved speed bounds on the update type. Whether stock AutoDrive consumes them continuously remains open.
+
+Local driving-api.txt named AIDriveToPointAutonomousUpdate and AIDrivePatrolUpdate as agent setter argument types. [Inventory trial](../experiments/PHASE1.md) checks their declarations. Active ownership remains unknown.
+
+[V5 live comparison](../experiments/PHASE1.md) found no queued or running command via either base lookup during 18.6 s of observed AutoDrive. The logged motorcycle speed measures motion.
+
+[V5 command comparison](../experiments/PHASE1.md) uses the mounted inventory's read-only command lookups. Synthetic transitions verified logging only.
+
+[Mounted agent result](../experiments/PHASE1.md) confirmed command lookup methods on the motorcycle. The community drive-to-point type name did not resolve in DumpType.
+
+A [community Auto Drive example](https://www.nexusmods.com/cyberpunk2077/mods/14680?comment_id=146205819&tab=posts) suggests AIVehicleDriveToPointCommand.speedInTraffic. [Local agent inventory](../experiments/PHASE1.md) will check the type. Stock motorcycle use and live updates remain unknown.
+
+[Approach brake](../experiments/PHASE1.md) retained a tracked pin near rest after rider input. The test did not reproduce the automatic arrival distance at mode exit.
+
+[V4 arrival](../experiments/PHASE1.md) showed mode clearing before pin loss and near-rest. The earlier moving takeover retained tracking and had Decelerate input. One pair does not establish reliable thresholds.
+
+[Moving brake trial](../experiments/PHASE1.md) confirmed Decelerate and continued manual pin tracking across AutoDrive cancellation. Horizontal distance is straight-line distance.
+
+[Parked observation](../experiments/PHASE1.md) identified Decelerate during reverse and two map getters. Moving brake behavior remains open.
+
+[WolvenKit player action example](https://github.com/WolvenKit/cet-examples/blob/main/player-actions/init.lua) demonstrates observing PlayerPuppet.OnAction. [V3 trial](../experiments/PHASE1.md) tests whether motorcycle braking reaches that callback.
+
+[Two live v2 runs](../experiments/PHASE1.md) shared an animation event before deactivation. No unique mounted queue signal identified arrival.
+
+[Timeline mock](../experiments/PHASE1.md) verified the log format and filtering with simulated callbacks. A live comparison is required to identify arrival-specific signals.
+
+[Stock event result](../experiments/PHASE1.md) confirmed an active queue observer without a matching destination event during a 22-second AutoDrive interval.
+
+[CET patch notes](https://wiki.redmodding.org/cyber-engine-tweaks/patch-notes) describe Observe as a before-hook. [Stock event observation](../experiments/PHASE1.md) tests whether the inherited QueueEvent is visible to it.
+
+[Driving inventory result](../experiments/PHASE1.md) identified speedInTraffic on a destination event. Its use by player AutoDrive, units and mid-route effect remain unknown.
+
+[CET scripting source](https://github.com/maximegmd/CyberEngineTweaks/blob/master/src/scripting/Scripting.cpp) exposes DumpType. The [controller inventory](../experiments/PHASE1.md) checks candidate types on the local build.
+
+[Pinned arrival](../experiments/PHASE1.md) and manual braking both showed the mode flag clearing at speed. The flag alone cannot identify the cause or establish rest.
+
+[Rider HUD clarification](../experiments/PHASE1.md) confirms mph. The dashboard conversion remains provisional.
+
+[Badlands capture](../experiments/PHASE1.md) confirms observed mode transitions and raw speed agreement with pose change. HUD scaling remains open.
+
+[Mounted inspection retry](../experiments/PHASE1.md) verified two candidate readers in the local vehicle type. Their live behavior remains untested.
+
+[Mount timing trial](../experiments/PHASE1.md) produced vehicle poses without an API report when capture began on foot.
+
+Local GOG Cyberpunk2077.exe ProductVersion reported 2.51. [Mounted API inspection](../experiments/PHASE1.md) will check exposed methods before testing authority.
+
+[Motorcycle baseline](../experiments/PHASE1.md) confirmed both input cancellations on the rider's setup. [AutoDrive Unleashed](https://www.nexusmods.com/cyberpunk2077/mods/41645) advertises a raised speed limit. Whether the active controller accepts dynamic reductions to zero remains open.
+
+[Mounted hill trial](../experiments/PHASE1.md) confirmed in-session export and changing vehicle position and orientation through turns.
+
+[On-foot trial](../experiments/PHASE1.md) verified the CET hotkey with the overlay closed. The mod log became readable after exit.
+
+[Wake trial](../experiments/PHASE1.md) showed fresh cadence and power on the original subscription after hand pedaling resumed.
+
+[Idle shutdown observation](../experiments/PHASE1.md) distinguishes QZ stream availability from physical bike connectivity. Active-effort dropout behavior remains unknown.
+
+[QZ packet definitions](https://github.com/cagnulein/qdomyos-zwift/blob/master/src/devices/dircon/dirconpacket.h) and [service mapping](https://github.com/cagnulein/qdomyos-zwift/blob/master/src/devices/dircon/dirconmanager.cpp) informed the [live DirCon test](../experiments/PHASE1.md). The iPhone advertised 1826, 1818 and 1816. Subscribing to 2AD2 yielded indoor bike notifications.
+
+Phase 1 references include the [CET installation instructions](https://wiki.redmodding.org/cyber-engine-tweaks/getting-started/installing), [console guide](https://wiki.redmodding.org/cyber-engine-tweaks/console/console) and [QZ workout and discovery guide](https://github.com/cagnulein/qdomyos-zwift/blob/master/docs/40_web_socket_api.md). QZ documents a dynamic port and a treadmill example. Verify bike fields independently. See [offline observations](../experiments/PHASE1.md).
 
 For each finding record URL and revision, environment, observation, counterexamples and remaining uncertainty. A source symbol alone cannot establish device behavior.
 

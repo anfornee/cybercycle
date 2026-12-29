@@ -1,0 +1,723 @@
+-- Read-only CET experiment. Toggle capture with a user-assigned hotkey.
+local recording = false
+local requestSent = false
+
+local function feedback(label)
+	local message = "CyberCycle | " .. label
+	print(message)
+	local ok, reason = pcall(function()
+		Game.GetPlayer():SetWarningMessage(message, gameSimpleMessageType.Neutral)
+	end)
+	if not ok then print("CCPose HUD error: " .. tostring(reason)) end
+end
+local elapsed = 0
+local nextSample = 0
+local samples = {}
+local driveSamples = {}
+local events = {}
+local queued = 0
+local mounts = 0
+local failures = 0
+local hookStatus = {}
+local mountedId
+local lastMode
+local nextCommandCheck = 0
+local reportedTypes = {}
+local autonomousType = "AIVehicleDriveToPointAutonomousCommand"
+
+local function commandSummary(agent, base)
+	local key = CName.new(base)
+	local command = agent:GetEnqueuedOrExecutingCommand(key, true)
+	local executing = agent:IsCommandExecuting(key, true)
+	if not command then return base .. " match=none executing=" .. tostring(executing) end
+	local name = NameToString(command:GetClassName())
+	local state = agent:GetCommandState(command)
+	if not reportedTypes[name] then
+		reportedTypes[name] = true
+		local ok, report = pcall(DumpType, name, true)
+		table.insert(events, "Command type " .. name .. "\n" .. tostring(report))
+		if not ok then print("CCPose command type unavailable: " .. name) end
+	end
+	local summary = string.format("%s match=%s executing=%s state=%s", base, name, tostring(executing), tostring(state))
+	if base == autonomousType and name == autonomousType then
+		local ok, values = pcall(function()
+			return string.format(" minSpeed=%.4f maxSpeed=%.4f", command.minSpeed, command.maxSpeed)
+		end)
+		summary = summary .. (ok and values or " speed fields unavailable")
+	end
+	return summary
+end
+
+local function sampleCommands(vehicle, mode, changed)
+	if not changed and elapsed < nextCommandCheck then return end
+	nextCommandCheck = elapsed + 0.5
+	local ok, agent = pcall(function() return vehicle:GetAIComponent() end)
+	if not ok or not agent then
+		table.insert(events, string.format("%.3f agent unavailable %s", elapsed, tostring(agent)))
+		return
+	end
+	for _, base in ipairs({ autonomousType, "AIVehicleCommand", "AICommand" }) do
+		local read, result = pcall(commandSummary, agent, base)
+		local summary = read and result or (base .. " error " .. tostring(result))
+		table.insert(events, string.format("%.3f command mode=%s %s", elapsed, tostring(mode), summary))
+	end
+end
+local previousEvent
+local matchingEvents = 0
+local droppedGroups = 0
+local actions = {}
+local actionTimes = {}
+local routeTrial
+local guide
+local routeStopped
+local function endRoute(reason)
+	if not routeTrial then return end
+	routeTrial = nil
+	routeStopped = true
+	guide = { hint = "Manual steering | " .. reason }
+	local file = io.open("route-pose.txt", "w")
+	if file then
+		file:write("stop\n")
+		file:close()
+	end
+	table.insert(events, string.format("%.3f route stop %s", elapsed, reason))
+	feedback("Manual steering | " .. reason)
+end
+local recovery
+local window
+local laneState
+local discoveryRows = 0
+local actionErrors = 0
+local lastPin
+local nextPinCheck = 0
+
+local function readPin()
+	local system = Game.GetMappinSystem()
+	local pin = system:GetMappin(system:GetManuallyTrackedMappinID())
+	if not pin then return nil end
+	local point = pin:GetWorldPosition()
+	return { x = point.x, y = point.y }
+end
+
+local function samplePin(position)
+	if elapsed < nextPinCheck then return end
+	nextPinCheck = elapsed + 0.25
+	local ok, pin = pcall(readPin)
+	if not ok then
+		table.insert(events, string.format("%.3f pin error %s", elapsed, tostring(pin)))
+		nextPinCheck = math.huge
+		return
+	end
+	if pin then lastPin = pin end
+	local status = pin and "tracked" or "missing"
+	if lastPin then
+		local distance = math.sqrt((position.x - lastPin.x)^2 + (position.y - lastPin.y)^2)
+		status = status .. string.format(" horizontal=%.2f", distance)
+	end
+	table.insert(events, string.format("%.3f pin %s", elapsed, status))
+end
+
+local function readAction(player, action)
+	if player:GetEntityID().hash ~= Game.GetPlayer():GetEntityID().hash then return end
+	local name = NameToString(action:GetName())
+	local key = name:lower()
+	local driving = key:find("brak") or key:find("acceler") or key:find("throttle")
+		or key:find("autodrive") or key:find("gas") or key:find("decel")
+		or key:find("steer") or key:find("vehicleturn") or key:find("vehiclemove")
+		or key == "turnx" or key == "left_stick_x"
+		or key == "moveleft" or key == "moveright" or key == "movex"
+	local manualOverride = key == "moveleft" or key == "moveright"
+		or key == "handbrake" or key:find("brak") or key:find("decel")
+	if not driving and (elapsed > 15 or discoveryRows >= 500) then return end
+	local value = action:GetValue()
+	-- Manual riding is the source of the preview. Fail closed until the helper confirms mode.
+	if routeTrial and not routeTrial.preview and math.abs(value) > 0.05 and
+		(manualOverride or key:find("autodrive")) then
+		endRoute("Rider override")
+	end
+	if window and manualOverride
+		and math.abs(value) > 0.05 then
+		window.cancel = "Rider override"
+	end
+	if recovery then
+		if manualOverride and math.abs(value) > 0.05 then
+			recovery.cancel = "rider override"
+		elseif key == "turnx" then
+			if recovery.released and math.abs(value) > 0.05 then
+				recovery.cancel = "new steering input"
+			elseif value * recovery.sign > 0.9 then
+				recovery.observed = true
+			elseif recovery.observed and math.abs(value) < 0.05 then
+				recovery.released = true
+			elseif value * recovery.sign < -0.05 then
+				recovery.cancel = "opposite input"
+			end
+		end
+	end
+	local old = actions[name]
+	if old == value or (old and math.abs(old - value) < 0.05 and value ~= 0) then return end
+	actions[name] = value
+	actions[key] = value
+	actionTimes[name] = elapsed
+	actionTimes[key] = elapsed
+	if not driving then discoveryRows = discoveryRows + 1 end
+	table.insert(events, string.format("%.3f input %s %.4f", elapsed, name, value))
+end
+
+local function readEvent(receiver, event)
+	if not mountedId or receiver:GetEntityID().hash ~= mountedId then return end
+	local class = event:GetClassName()
+	local name = NameToString(class)
+	matchingEvents = matchingEvents + 1
+	-- Combine repeated callbacks within a single update, retaining their count.
+	if previousEvent and previousEvent.time == elapsed and previousEvent.name == name then
+		previousEvent.count = previousEvent.count + 1
+		events[previousEvent.index] = previousEvent.line .. " count=" .. previousEvent.count
+	elseif #events < 10000 then
+		local line = string.format("%.3f event %s", elapsed, name)
+		table.insert(events, line)
+		previousEvent = { time = elapsed, name = name, count = 1, index = #events, line = line }
+	else
+		droppedGroups = droppedGroups + 1
+		return
+	end
+	if class ~= CName.new("vehicleDriveToPointEvent") then return end
+	local pos = event.targetPos
+	table.insert(events, string.format("%.3f driveToPoint traffic=%s speed=%.4f target=%.2f %.2f %.2f",
+		elapsed, tostring(event.useTraffic), event.speedInTraffic, pos.x, pos.y, pos.z))
+end
+
+registerForEvent("onInit", function()
+	local observed, problem = pcall(Observe, "PlayerPuppet", "OnAction", function(player, action)
+		if not recording or not mountedId then return end
+		local ok, reason = pcall(readAction, player, action)
+		if not ok then
+			endRoute("Input unavailable")
+			if actionErrors == 0 then table.insert(events, "input error " .. tostring(reason)) end
+			actionErrors = actionErrors + 1
+		end
+	end)
+	table.insert(hookStatus, observed and "OnAction requested" or "OnAction failed " .. tostring(problem))
+	local function watch(method, callback)
+		local ok, reason = pcall(Observe, "vehicleBaseObject", method, callback)
+		table.insert(hookStatus, method .. (ok and " requested" or " failed " .. tostring(reason)))
+	end
+	watch("OnMountingEvent", function()
+		if recording then mounts = mounts + 1 end
+	end)
+	watch("QueueEvent", function(receiver, event)
+		if not recording then return end
+		queued = queued + 1
+		local ok, reason = pcall(readEvent, receiver, event)
+		if not ok then
+			if failures == 0 then table.insert(events, tostring(reason)) end
+			failures = failures + 1
+		end
+	end)
+end)
+
+local inspectionPending = false
+
+registerHotkey("cybercycle_controller", "CyberCycle: inspect driving controls", function()
+	local reports = {}
+	local function inspect(name, reader)
+		local ok, result = pcall(reader)
+		table.insert(reports, name .. "\n" .. tostring(result))
+		if not ok then print("CCPose unavailable: " .. name) end
+	end
+	for _, name in ipairs({
+		"vehicleController", "vehicleBaseObject", "vehicleSystem", "gameVehicleSystem",
+		"vehicleAutoDriveSystem", "vehicleAutoDriveComponent", "vehicleDriveToPointEvent",
+		"AICommand", "AIVehicleDriveToCommand", "AIVehicleFollowCommand",
+		"AIComponent", "vehicleAVBaseObject", "vehicleDriveOnSplineEvent",
+		"AIVehicleAgent", "AIVehicleDriveToPointCommand", "AIVehicleCommand",
+		"AICommandEvent", "AIVehicleDriveOnSplineCommand", "AIVehicleStopCommand",
+		"AIDriveToPointAutonomousUpdate", "AIDrivePatrolUpdate", autonomousType,
+		"vehiclePhysicsData", "vehicleInput", "vehicleDriveModelData",
+		"vehicleWheeledBaseObject", "vehicleBikeBaseObject", "gameinputScriptListenerAction"
+	}) do
+		inspect(name, function() return DumpType(name, true) end)
+	end
+	inspect("Game vehicle system", function() return Dump(Game.GetVehicleSystem(), true) end)
+	inspect("Mounted driving agent", function()
+		local player = Game.GetPlayer()
+		local vehicle = player and Game.GetMountedVehicle(player)
+		if not vehicle then return "No mounted vehicle" end
+		local agent = vehicle:GetAIComponent()
+		if not agent then return "No vehicle AI component" end
+		return Dump(agent, true)
+	end)
+	inspect("Map pins", function() return Dump(Game.GetMappinSystem(), true) end)
+	inspect("Navigation", function() return Dump(Game.GetNavigationSystem(), true) end)
+	local file, reason = io.open("driving-api.txt", "w")
+	if not file then
+		print("CCPose inspection failed: " .. tostring(reason))
+		return
+	end
+	local written, writeError = file:write(table.concat(reports, "\n"))
+	local closed, closeError = file:close()
+	if written and closed then
+		print("CCPose saved driving-api.txt")
+	else
+		print("CCPose inspection failed: " .. tostring(writeError or closeError))
+	end
+end)
+
+local function inspectVehicle(vehicle)
+	local report = tostring(Dump(vehicle, true))
+	if #report < 20 then error("No vehicle type details available") end
+	local file, reason = io.open("vehicle-api.txt", "w")
+	if not file then error(reason) end
+	local written, writeError = file:write(report)
+	local closed, closeError = file:close()
+	if not written or not closed then error(writeError or closeError) end
+	print("CCPose saved vehicle-api.txt")
+end
+
+local function saveCapture(name, rows)
+	local file, reason = io.open(name, "a")
+	if not file then error(reason) end
+	local written, writeError = file:write(table.concat(rows, "\n"), "\n")
+	local closed, closeError = file:close()
+	if not written or not closed then error(writeError or closeError) end
+end
+
+local function stopCapture()
+	endRoute("Capture ended")
+	window = nil
+	recovery = nil
+	recording = false
+	local ok, reason = pcall(saveCapture, "captures.txt", samples)
+	local message = "CCPose recording=false"
+	table.insert(events, "inputErrors=" .. actionErrors)
+	table.insert(events, string.format("mountedEvents=%d dropped=%d", matchingEvents, droppedGroups))
+	table.insert(events, string.format("mounts=%d queued=%d errors=%d", mounts, queued, failures))
+	local exported, problem = pcall(saveCapture, "driving-events.txt", events)
+	if not exported then print("CCPose event export failed: " .. tostring(problem)) end
+	if ok then
+		message = message .. " saved " .. #samples .. " samples"
+		if #driveSamples > 0 then
+			local saved, failure = pcall(saveCapture, "drive.txt", driveSamples)
+			if not saved then message = message .. " drive export failed: " .. tostring(failure) end
+		end
+	else
+		message = message .. " export failed: " .. tostring(reason)
+	end
+	print(message)
+	spdlog.info(message)
+	samples = {}
+	driveSamples = {}
+end
+
+-- Las Palapas No Vacancy sign. Positive offset is left of the reference.
+-- The original hotel chord remains the coordinate frame for segment bounds and height.
+local references = {
+	original = { offset = 0, gradient = 0 },
+	manualV12 = { offset = 2.0789453024, gradient = -0.0055728444 },
+}
+local activeReference = "manualV12"
+
+local function routePose(position, forward)
+	local ux, uy = -0.62191861, -0.78308189
+	local dx, dy = position.x + 1322.9315, position.y + 3683.915
+	local along = ux * dx + uy * dy
+	local side = ux * dy - uy * dx
+	local heading = ux * forward.x + uy * forward.y
+	local slope = ux * forward.y - uy * forward.x
+	local line = references[activeReference]
+	local m = line.gradient
+	local scale = math.sqrt(1 + m * m)
+	return along, (side - line.offset - along * m) / scale,
+		(heading + m * slope) / scale, (slope - m * heading) / scale
+end
+
+-- Relative to the same straight used by the tap controller. Left is screen left.
+local guideError
+local function updateGuide(position, forward, speed)
+	local along, side, heading, slope = routePose(position, forward)
+	if along < -15 or along > 106 or math.abs(side) > 12
+		or math.abs(position.z - 55.3944 - along * 0.018) >= 2 then
+		guide = { hint = "Outside the hotel straight" }
+		return
+	end
+	if heading <= 0.7 then
+		guide = { hint = "Face the recorded direction" }
+		return
+	end
+	local label = "Parallel"
+	if slope > 0.018 then label = "Aiming left"
+	elseif slope < -0.018 then label = "Aiming right" end
+	local status = "On line"
+	if math.abs(side) > 0.25 then
+		status = string.format("Line %.1f to %s", math.abs(side), side > 0 and "RIGHT" or "LEFT")
+	end
+	local stage = "Test section"
+	if along < 12 then stage = "Approach"
+	elseif along > 75 then stage = "Past test section" end
+	if window then stage = "Watching"
+	elseif recovery then stage = "Correcting"
+	elseif requestSent then stage = "Manual" end
+	guide = { side = side, label = label, status = status, stage = stage, speed = speed }
+end
+
+local guideFlags
+local function drawGuide()
+	if guide.hint then
+		ImGui.Text("CyberCycle | " .. guide.hint)
+		return
+	end
+	ImGui.Text("CyberCycle   |   " .. guide.stage)
+	ImGui.Dummy(330, 1)
+	local row = ImGui.GetCursorPosY()
+	ImGui.SetCursorPosX(170)
+	ImGui.TextColored(0.25, 1, 0.95, 1, "|")
+	ImGui.SetCursorPosY(row + ImGui.GetTextLineHeight())
+	ImGui.SetCursorPosX(170 - math.max(-3, math.min(3, guide.side)) * 50)
+	ImGui.TextColored(1, 0.8, 0.25, 1, "^")
+	ImGui.Text(guide.status .. "   |   " .. guide.label)
+	if not window and not recovery and not requestSent then
+		local pace = guide.speed < 6 and "Slow" or (guide.speed > 9 and "Fast" or "In range")
+		ImGui.Text("Test pace: " .. pace)
+	end
+end
+
+local function renderGuide()
+	local width = GetDisplayResolution()
+	-- CET 1.40 lacks the Lua bit library. These flag groups do not overlap.
+	if not guideFlags then
+		local flags = ImGuiWindowFlags
+		local decoration = flags.NoDecoration or (flags.NoTitleBar + flags.NoResize + flags.NoScrollbar + flags.NoCollapse)
+		local inputs = flags.NoInputs or (flags.NoMouseInputs + flags.NoNavInputs + flags.NoNavFocus)
+		guideFlags = decoration + inputs + flags.NoSavedSettings + flags.AlwaysAutoResize
+	end
+	ImGui.SetNextWindowPos(width * 0.5, 45, ImGuiCond.Always, 0.5, 0)
+	local visible = ImGui.Begin("CyberCycle line guide", guideFlags)
+	local ok, reason = true, nil
+	if visible then ok, reason = pcall(drawGuide) end
+	ImGui.End()
+	if not ok then error(reason) end
+end
+
+registerForEvent("onDraw", function()
+	if not recording or not guide or guideError then return end
+	local ok, reason = pcall(renderGuide)
+	if not ok then
+		guideError = true
+		table.insert(events, "guide error " .. tostring(reason))
+		feedback("Guide unavailable - check CET")
+	end
+end)
+
+local function correction(position, forward, speed)
+	local along, side, heading, slope = routePose(position, forward)
+	if not (along >= 12) then return nil, "Too early" end
+	if not (along <= 75) then return nil, "Past test section" end
+	if not (math.abs(side) <= 1.75) then return nil, "Too far from line" end
+	if not (math.abs(position.z - 55.3944 - along * 0.018) < 1.5) then return nil, "Wrong elevation" end
+	if not (heading > 0.998) then return nil, "Face along the road" end
+	if not (speed >= 4) then return nil, "Too slow" end
+	if not (speed <= 9) then return nil, "Too fast" end
+	local forecast = side + 18 * slope / heading
+	local details = string.format("along=%.2f side=%.2f forecast=%.2f speed=%.2f", along, side, forecast, speed)
+	if math.abs(forecast) < 0.65 then return nil, "Already aligned", details end
+	if not (math.abs(forecast) <= 2) then return nil, "Excess drift", details end
+	return forecast > 0 and "right" or "left", details
+end
+
+local function sendRequest(direction, speed, geometry)
+	local file, reason = io.open("pulse-request.txt", "w")
+	if not file then return nil, reason end
+	local written, writeError = file:write(string.format("%s %.5f%s\n", direction, speed, geometry or ""))
+	local closed, closeError = file:close()
+	if not written or not closed then return nil, writeError or closeError end
+	return true
+end
+
+local function checkRecovery()
+	local pending = recovery
+	if pending.cancel then return pending.cancel end
+	local age = elapsed - pending.start
+	if age > 2.1 then return "timeout" end
+	local player = Game.GetPlayer()
+	local vehicle = player and Game.GetMountedVehicle(player)
+	if not vehicle or vehicle:GetEntityID().hash ~= pending.id
+		or not vehicle:IsPlayerDriver() or vehicle:IsAutoDriveModeEnabled() then return "vehicle changed" end
+	if not pending.released then
+		if age > 0.5 then return "no confirmed release" end
+		return
+	end
+	local speed = vehicle:GetCurrentSpeed()
+	local pos = vehicle:GetWorldPosition()
+	local along, side, heading, slope = routePose(pos, vehicle:GetWorldForward())
+	if not (speed >= 3 and speed <= 11 and heading > 0.993 and along >= 12 and along <= 93
+		and math.abs(pos.z - 55.3944 - along * 0.018) < 1.5) then return "outside recovery limits" end
+	local remaining = side * pending.sign
+	local inward = -slope * pending.sign / heading
+	if not (remaining > 0 and remaining < 2) then return "line crossed or too far" end
+	if age < 0.35 or inward < 0.035 then return end
+	if remaining > speed * inward * 0.55 + 0.08 then return end
+	local direction = pending.sign == 1 and "left" or "right"
+	local geometry = string.format(" %.6f %.6f", inward, remaining)
+	local sent, reason = sendRequest("return-" .. direction, speed, geometry)
+	if not sent then return tostring(reason) end
+	return string.format("%s requested side=%.3f inward=%.4f speed=%.2f", direction, side, inward, speed)
+end
+
+local function manualVehicle()
+	local player = Game.GetPlayer()
+	local vehicle = player and Game.GetMountedVehicle(player)
+	if not vehicle or not vehicle:IsPlayerDriver() or vehicle:IsAutoDriveModeEnabled() then
+		return nil
+	end
+	return vehicle
+end
+
+local function manualInput()
+	local function active(name, threshold)
+		local seen = actionTimes[name]
+		if not seen or elapsed - seen > 0.25 then return false end
+		return math.abs(actions[name] or 0) > threshold
+	end
+	return active("moveleft", 0.05) or active("moveright", 0.05)
+end
+
+-- Separate opt-in telemetry for the distance follower. No throttle or brake writes.
+local function publishRoute()
+	local vehicle = manualVehicle()
+	if not vehicle or vehicle:GetEntityID().hash ~= routeTrial.id then return "Vehicle changed" end
+	if elapsed - routeTrial.start >= 120 then return "Time limit" end
+	local position, forward = vehicle:GetWorldPosition(), vehicle:GetWorldForward()
+	local speed = vehicle:GetCurrentSpeed()
+	if speed < -0.1 then return "Speed invalid" end
+	local file, reason = io.open("route-pose.txt", "w")
+	if not file then return tostring(reason) end
+	local written, failure = file:write(string.format("%.4f %.5f %.5f %.5f %.6f %.6f %.5f%s\n",
+		elapsed, position.x, position.y, position.z, forward.x, forward.y, speed,
+		routeTrial.preview and " preview" or ""))
+	local closed, problem = file:close()
+	if not written or not closed then return tostring(failure or problem) end
+	routeTrial.next = elapsed + 0.05
+	local status = io.open("route-status.txt", "r")
+	if status then
+		local line = status:read("*l")
+		status:close()
+		local when, message = (line or ""):match("^([%d.]+) (.+)$")
+		local stamp = tonumber(when)
+		if stamp and stamp >= routeTrial.start and stamp <= elapsed then
+			if message:find("OFF | ", 1, true) then return message:match("OFF | (.+)") end
+			if elapsed - stamp >= 0.5 then return end
+			local preview = message:find("Preview | ", 1, true) == 1
+			if routeTrial.preview == nil then
+				routeTrial.preview = preview
+				table.insert(events, string.format("%.3f route preview=%s", elapsed, tostring(preview)))
+			elseif routeTrial.preview ~= preview then
+				return "Helper mode changed"
+			end
+			guide = { hint = message }
+			routeTrial.lastAck = elapsed
+		end
+	end
+	if not routeTrial.lastAck and elapsed - routeTrial.start > 2 then return "Helper not connected" end
+	if routeTrial.lastAck and elapsed - routeTrial.lastAck > 0.5 then return "Helper silent" end
+end
+
+registerHotkey("cybercycle_route", "CyberCycle: toggle recorded route trial", function()
+	if routeTrial then endRoute("Rider stopped trial") return end
+	if not recording then feedback("Start capture first") return end
+	if requestSent or window or recovery then feedback("Use a fresh capture") return end
+	local vehicle = manualVehicle()
+	if not vehicle or manualInput() or actionErrors > 0 then feedback("Check manual controls") return end
+	routeTrial = { id = vehicle:GetEntityID().hash, start = elapsed, next = elapsed }
+	guide = { hint = "Waiting for route helper" }
+	requestSent = true
+	table.insert(events, string.format("%.3f route start", elapsed))
+	feedback("Route telemetry started")
+end)
+
+registerForEvent("onShutdown", function()
+	endRoute("Mod stopped")
+end)
+
+local function openWindow()
+	if requestSent then return "Already requested" end
+	if window then
+		window = nil
+		return "Window cancelled"
+	end
+	local vehicle = manualVehicle()
+	if not vehicle then return "Manual driving required" end
+	if manualInput() then return "Center steering input" end
+	local along = routePose(vehicle:GetWorldPosition(), vehicle:GetWorldForward())
+	if along < -5 or along > 75 then return "Outside test section" end
+	window = { id = vehicle:GetEntityID().hash, deadline = elapsed + 5, reason = "Waiting for line" }
+	return "Watching line for 5 seconds"
+end
+
+local function checkWindow()
+	local pending = window
+	if pending.cancel then return pending.cancel end
+	if elapsed >= pending.deadline then return "Expired: " .. pending.reason end
+	local vehicle = manualVehicle()
+	if not vehicle or vehicle:GetEntityID().hash ~= pending.id then return "Vehicle changed" end
+	if manualInput() then return "Rider override" end
+	local speed = vehicle:GetCurrentSpeed()
+	local position, forward = vehicle:GetWorldPosition(), vehicle:GetWorldForward()
+	local along, side = routePose(position, forward)
+	if along > 75 or along < -5 then return "Outside test section" end
+	if not pending.lastTime then
+		pending.lastTime, pending.lastSpeed = elapsed, speed
+		return
+	end
+	if elapsed - pending.lastTime < 0.2 then return end
+	local slowing = speed < pending.lastSpeed - 0.25
+	pending.lastTime, pending.lastSpeed = elapsed, speed
+	local direction, details = correction(position, forward, speed)
+	if not direction then
+		pending.reason = details
+		return
+	end
+	if speed < 6 or slowing then
+		pending.reason = "Need steady speed"
+		return
+	end
+	local sign = direction == "right" and 1 or -1
+	if side * sign < 0.65 then
+		pending.reason = "Need parallel offset"
+		return
+	end
+	local sent, reason = sendRequest("start-" .. direction, speed)
+	if not sent then return tostring(reason) end
+	recovery = { start = elapsed, sign = sign, id = pending.id }
+	requestSent = true
+	return direction:upper() .. " requested", details
+end
+
+registerHotkey("cybercycle_trigger", "CyberCycle: steering test marker", function()
+	if not recording then
+		feedback("Start capture first")
+		return
+	end
+	table.insert(events, string.format("%.3f steering-marker", elapsed))
+	local ok, status, details = pcall(openWindow)
+	local message = string.format("%.3f pulse %s %s", elapsed, tostring(status), details or "")
+	table.insert(events, message)
+	feedback(ok and status or "Probe error - check CET")
+end)
+
+registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
+	if recording then
+		stopCapture()
+		return
+	end
+	events = { "Capture v17 reference=" .. activeReference .. " " .. table.concat(hookStatus, ", ") }
+	routeStopped = false
+	guide, guideError = nil, false
+	window, laneState = nil, nil
+	discoveryRows = 0
+	nextCommandCheck, reportedTypes = 0, {}
+	lastPin, nextPinCheck = nil, 0
+	actions, actionTimes, actionErrors = {}, {}, 0
+	mountedId, lastMode, previousEvent = nil, nil, nil
+	matchingEvents, droppedGroups = 0, 0
+	queued, mounts, failures = 0, 0, 0
+	recording = true
+	requestSent = false
+	feedback("Capture started")
+	elapsed = 0
+	nextSample = 0
+	local message = "CCPose recording=" .. tostring(recording)
+	print(message)
+	spdlog.info(message)
+	inspectionPending = true
+end)
+
+registerForEvent("onOverlayOpen", function()
+	endRoute("Overlay opened")
+	if window then window.cancel = "Overlay opened" end
+	if recovery then recovery.cancel = "Overlay opened" end
+end)
+
+registerForEvent("onUpdate", function(dt)
+	if not recording then return end
+	elapsed = elapsed + dt
+	if routeTrial then
+		if not (dt > 0 and dt <= 0.15) then
+			endRoute("Update interrupted")
+		elseif elapsed >= routeTrial.next then
+			local ok, result = pcall(publishRoute)
+			if not ok or result then endRoute(tostring(result)) end
+		end
+	end
+	if window then
+		if dt > 0.15 or dt <= 0 then window.cancel = "Update interrupted" end
+		local ok, status, details = pcall(checkWindow)
+		if not ok or status then
+			window = nil
+			table.insert(events, string.format("%.3f window %s %s", elapsed, tostring(status), details or ""))
+			feedback(ok and status or "Window cancelled")
+		end
+	end
+	if recovery then
+		if dt > 0.15 or dt <= 0 then recovery.cancel = "update interrupted" end
+		local ok, result = pcall(checkRecovery)
+		if not ok or result then
+			recovery = nil
+			table.insert(events, string.format("%.3f recovery %s", elapsed, tostring(result)))
+			feedback(ok and result:match("^%a+ requested") or "Straightening skipped")
+		end
+	end
+	if elapsed < nextSample then return end
+	nextSample = elapsed + 0.1
+	if not routeTrial and not routeStopped then guide = nil end
+	mountedId = nil
+	local ok, result = pcall(function()
+		local player = Game.GetPlayer()
+		if not player then return "no-player" end
+		local vehicle = Game.GetMountedVehicle(player)
+		if not vehicle then
+			lastMode = nil
+			return "unmounted"
+		end
+		mountedId = vehicle:GetEntityID().hash
+		if inspectionPending then
+			inspectionPending = false
+			local inspected, reason = pcall(inspectVehicle, vehicle)
+			if not inspected then print("CCPose inspection failed: " .. tostring(reason)) end
+		end
+		local position = vehicle:GetWorldPosition()
+		if laneState ~= "unavailable" then
+			local available, state = pcall(function()
+				return string.format("inLane=%s trafficSlot=%s", tostring(vehicle:IsInTrafficLane()), tostring(vehicle:HasTrafficSlot()))
+			end)
+			if not available then state = "unavailable" end
+			if state ~= laneState then
+				table.insert(events, string.format("%.3f lane %s", elapsed, state))
+				laneState = state
+			end
+		end
+		samplePin(position)
+		local forward = vehicle:GetWorldForward()
+		local read, state = pcall(function()
+			local mode = vehicle:IsAutoDriveModeEnabled()
+			local speed = vehicle:GetCurrentSpeed()
+			if not routeTrial and not routeStopped then updateGuide(position, forward, speed) end
+			sampleCommands(vehicle, mode, mode ~= lastMode)
+			if mode ~= lastMode then
+				table.insert(events, string.format("%.3f mode=%s speed=%.5f", elapsed, tostring(mode), speed))
+				lastMode = mode
+			end
+			return string.format("%.3f %s %.5f", elapsed, tostring(mode), speed)
+		end)
+		if read then
+			table.insert(driveSamples, state)
+		else
+			table.insert(driveSamples, string.format("%.3f error %s", elapsed, tostring(state)))
+		end
+		return string.format("%.4f %.4f %.4f %.5f %.5f %.5f",
+			position.x, position.y, position.z, forward.x, forward.y, forward.z)
+	end)
+	local line = string.format("CCPose %.3f %s", elapsed, tostring(result))
+	spdlog.info(line)
+	table.insert(samples, line)
+	if not ok or elapsed >= 300 then stopCapture() end
+end)
