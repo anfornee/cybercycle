@@ -16,3 +16,21 @@ All limits are unset and writes disabled initially. Require documented device ra
 - On stop, pause, fault or disconnect, cancel queued writes and release vehicle input. Request verified safe load only while the link is healthy and the operation is supported. Treat lost acknowledgement as unknown load. Alert the rider to use physical controls. Require manual rearm after recovery.
 
 Test frozen data, command rejection, process crash, radio loss and stuck load with simulation first. Block live terrain mode if independent recovery cannot be established.
+
+## Current local QZ route-trial profile (set-and-forget)
+
+Use this profile for repeatable live runs while route selection is still CLI-driven:
+
+- QZ WebSocket URL: `ws://192.168.0.153:36866`
+- Mode: `--live`
+- Mod directory: `C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose`
+- Route file: `C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json`
+- Game PID: pass current `Cyberpunk2077.exe` PID each run
+
+Command template:
+
+```powershell
+python -B -u experiments\route_trial.py "C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json" --live GAME_PID --mod "C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose" --qz "ws://192.168.0.153:36866"
+```
+
+Keep only the route path and PID variable per session. Replace the WebSocket URL if QZ host or port changes.

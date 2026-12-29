@@ -159,4 +159,6 @@ Phase 1 references include the [CET installation instructions](https://wiki.redm
 
 For each finding record URL and revision, environment, observation, counterexamples and remaining uncertainty. A source symbol alone cannot establish device behavior.
 
+[V33 launch profile capture](../experiments/PHASE1.md) recorded a live run using `--qz ws://192.168.0.153:36866`, `--live` with current game PID, and exported route JSON. Helper startup reached `Live steering waiting for route toggle`, confirming argument validity for local repeat runs. QZ message schema acceptance by the iPhone host still requires repeated pedal and grade-write validation.
+
 Before distribution review current publisher game and fan-content terms, each dependency license including QZ, tooling and FIT SDK terms, attribution, source obligations and bundling permissions. Track asset provenance. Exclude extracted game content and third-party binaries from packages until redistribution rights are established. Prefer linking to required tools. Project licensing and permitted release channels remain undecided.

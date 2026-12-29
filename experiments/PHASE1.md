@@ -133,6 +133,17 @@ Added an end-of-step rail-assist pass over spline projection data: elastic later
 
 Latest live capture reached `route stop End of steering section` with continuous `vgamepad` steering. Added a minimal QZ WebSocket bridge for inbound speed or watts to analog trigger throttle and outbound grade updates from spline telemetry with `0.5%` deadband and `~1s` rate limit.
 
+#### V33 run profile snapshot
+
+Current repeatable live values used in-session:
+
+- `--qz ws://192.168.0.153:36866`
+- `--live 12504` (replace with current game PID each launch)
+- `--mod "C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose"`
+- Route: `C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json`
+
+Observed helper startup output: `Live steering waiting for route toggle`.
+
 ### First live section · Self-interruption reproduced and patched
 
 GOG 2.51, V16, game foreground. Trial at 14.770 s, live acknowledgment 14.852, throttle 18.541. Last helper decision at 19.154 s, speed 1.72 and three right ticks. TurnX +1 at 19.178 then 0 at 19.204 with Interrupted tap. Nine decisions, peak error 0.142, progress zero. The availability check counted its own D key. On exit the hotel guide resumed. No evidence of throttle causing the cancellation.

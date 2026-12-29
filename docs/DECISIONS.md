@@ -149,3 +149,7 @@ Exclude drafting at the rider's request. Nearby traffic and other riders never r
 Use QZ DirCon notifications for the first telemetry probe. The installed iPhone build exposed live cycling data without MQTT or a fork.
 
 Begin with independent read-only probes and dependency-free Node experiments. Keep the game logger isolated from bike data until steering and braking are proven.
+
+## 2026-12-29 · Phase 1 follow-up
+
+- Accepted · Keep a documented local default launch profile for `route_trial.py` + QZ, with only route path and game PID treated as routine per-run variables.
