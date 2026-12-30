@@ -33,15 +33,19 @@ Private route files and QZ recordings stay local. Keep the helper off between te
 ## Live HUD verification
 
 The rider accepted the layout, full climb with stop and restart, and short retry. The [offline replay](../experiments/PHASE1.md#normalized-power-replay) restored normalized power. Confirm NP after 30 seconds of continuous watts in game. Physical resistance recovery remains open.
+
 ## Ride workflow verification
 
 The paired recorder uploaded the Night City FIT to hosted Tudo. The rider saw
 the ride. Readback confirmed one matching ID, identical bytes and 83 matching
 timestamps and power values. The file had no cadence. See [setup and recovery](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import).
 
-Next verify automatic completion, early finish and offline history in CET.
-Compare live RPM from the HUD with the journal, FIT and signed-in ride. Check
-missing readings separately from actual zeros.
+Early finish and explicit CET upload passed on Climb 1419. Tudo retained one
+matching original and 85 samples over 213 m. Cadence peaked at 94 RPM and
+71 readings were nonzero. The updated HUD passed [offline gap replay](RIDE_TELEMETRY.md#climb-1419-verification).
+
+Next verify automatic completion, offline history after restart and live HUD
+continuity. Gear and heart rate need actual sensor data.
 
 ## Night City in Tudo
 

@@ -1,8 +1,33 @@
 -- Live read-only telemetry. Require a changing sequence after reload.
 local hidden = false
+local routeName, routeLength, routePoll = nil, nil, 1
+-- Display-only grace across short gaps in the pose/status files.
+local holdSeconds = 0.45
+local lastMotion, lastGrade, motionAge, gradeAge = nil, nil, 1, 1
+local function clearMotion()
+	lastMotion, lastGrade = nil, nil
+	motionAge, gradeAge = 1, 1
+end
 local data, previous, age, poll = {}, nil, 10, 0
 registerForEvent("onUpdate", function(dt)
 	age = age + dt
+	motionAge, gradeAge = motionAge + dt, gradeAge + dt
+	if age >= 0.65 then clearMotion() end
+	routePoll = routePoll + dt
+	if routePoll >= 0.5 then
+		routePoll = 0
+		local meta = io.open("ride-route.txt", "r")
+		if meta then
+			local path = meta:read("*l") or ""
+			local length = tonumber(meta:read("*l"))
+			meta:close()
+			local name = path:match("([^/\\]+)%.json$")
+			if name and length then
+				if name ~= routeName or length ~= routeLength then clearMotion() end
+				routeName, routeLength = name, length
+			end
+		end
+	end
 	poll = poll + dt
 	if poll < 0.08 then return end
 	poll = 0
@@ -13,7 +38,19 @@ registerForEvent("onUpdate", function(dt)
 	local row = {}
 	for token in (line or ""):gmatch("%S+") do row[#row+1] = token end
 	if (#row == 18 or #row == 11) and row[1] ~= previous then
-		if previous then data, age = row, 0 end
+		if previous then
+			if row[7] ~= data[7] or (tonumber(row[1]) or 0) <= (tonumber(previous) or 0) then clearMotion() end
+			if tonumber(row[2]) and tonumber(row[5]) and tonumber(row[6]) then
+				lastMotion, motionAge = row, 0
+				if tonumber(row[4]) then lastGrade, gradeAge = row[4], 0 end
+			elseif lastMotion and motionAge < holdSeconds then
+				row[2], row[5], row[6] = lastMotion[2], lastMotion[5], lastMotion[6]
+			end
+			if tonumber(row[2]) and not tonumber(row[4]) and gradeAge < holdSeconds then
+				row[4] = lastGrade
+			end
+			data, age = row, 0
+		end
 		previous = row[1]
 	end
 end)
@@ -116,7 +153,7 @@ local function render()
 	panel("Load", 0, 178 * scale, 176, 88, navy, function()
 		label(9, 3, 15, armed and "ARMED" or (v[7] and "DISARMED" or "CHECK BIKE"), white)
 		label(9, 24, 12, "LAST SENT   " .. (v[8] or "--"))
-		label(9, 40, 12, "PHYSICAL    N/A")
+		label(9, 40, 12, v[7] == "OFF" and "RESTART TO REARM" or "PHYSICAL    N/A")
 		label(9, 63, 12, stale and "QZ STALE / CHECK BIKE" or "QZ POWER LIVE", stale and coral or cyan)
 	end)
 	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, 166, navy, function()
@@ -153,14 +190,20 @@ local function render()
 		label(571, 147, 14, "", amber)
 		label(623, 141, 16, "BRAKE --", white)
 	end)
-	panel("Route", width - 176 * scale, 219 * scale, 176, 157, navy, function()
-		for i, title in ipairs({"ROUTE", "CHECKPOINT", "TO GO / MI"}) do
-			label(10, i * 25 - 16, 13, title)
-			label(122, i * 25 - 16, 13, i == 3 and riding and string.format("%.2f", (tonumber(v[6])-tonumber(v[5]))/1609.344) or "--")
-		end
-		label(10, 88, 13, "GRADE")
-		label(10, 103, 26, fmt(4, "%+.1f%%"), white)
-		label(10, 136, 12, "MODE            LIVE", cyan)
+	panel("Route", width - 190 * scale, 219 * scale, 190, 157, navy, function()
+		local name = age < 0.65 and routeName
+		local progress = tonumber(v[5])
+		local total = tonumber(v[6]) or (name and routeLength)
+		label(10, 5, 12, "ROUTE")
+		label(10, 20, 15, name and name:sub(1, 22), white)
+		label(10, 43, 12, "CHECKPOINT")
+		label(104, 43, 12, progress and total and string.format("%d/%d", math.floor(progress)+1, total+1))
+		label(10, 64, 12, "TO GO / MI")
+		label(122, 64, 12, total and string.format("%.2f", math.max(0, total-(progress or 0))/1609.344))
+		label(10, 85, 12, "GRADE")
+		label(10, 100, 24, fmt(4, "%+.1f%%"), white)
+		local mode = stale and "QZ STALE" or (v[7] == "OFF" and "RES OFF" or (riding and "LIVE" or "READY"))
+		label(10, 135, 12, "MODE            " .. mode, cyan)
 	end)
 end
 

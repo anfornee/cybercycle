@@ -31,11 +31,17 @@ class WorkoutFeed:
 		return self.stats.fields(watts)
 
 
+def read_progress(row):
+	"""Read metres with either the original prefix or the lap-aware prefix."""
+	return re.search(r"(?:Steering|Preview)\s*\|\s*(?:Lap\s+\d+\s*\|\s*)?([0-9.]+) / ([0-9.]+)", row)
+
+
 def mirror(log, pose, out):
 	handle = ctypes.windll.kernel32.OpenProcess(0x100000, False, int(sys.argv[5]))
 	if not handle:
 		raise RuntimeError("Helper unavailable")
-	stats = RideStats(route_trial.load_route(Path(sys.argv[6])))
+	route = Path(sys.argv[6])
+	stats = RideStats(route_trial.load_route(route))
 	feed = WorkoutFeed(stats)
 	bridge = route_trial.QZBridge(sys.argv[4])
 	assert not bridge.enabled
@@ -46,9 +52,15 @@ def mirror(log, pose, out):
 	last = 0
 	seq = 0
 	with log.open() as stream:
+		published = None
 		while ctypes.windll.kernel32.WaitForSingleObject(handle, 0) == 258:
 			now = time.time()
 			for line in stream:
+				if line.startswith("UI route loaded: "):
+					route = Path(line.partition(": ")[2].strip())
+					stats = RideStats(route_trial.load_route(route))
+					feed = WorkoutFeed(stats)
+					grade, last = "--", 0
 				if line.startswith("Parked rejoin at "):
 					stats.reset()
 				if line.startswith("DirCon sent "):
@@ -66,7 +78,7 @@ def mirror(log, pose, out):
 				message = (pose / "route-pose.txt").read_text().strip()
 				active = message not in ("", "stop") and 0 <= now - status.stat().st_mtime < .55
 				speed = re.search(r"Actual ([0-9.]+) mph", row)
-				progress = re.search(r"Steering [|] ([0-9.]+) / ([0-9.]+)", row)
+				progress = read_progress(row)
 				if active and "Resistance OFF |" in row:
 					armed = False
 				sample = bridge.sample()
@@ -85,6 +97,14 @@ def mirror(log, pose, out):
 				stopped = message == "stop" or "Steering | OFF" in row
 				values.extend(feed.update(time.monotonic(), distance,
 					sample["watts"] if fresh else None, stopped))
+				# Keep the existing 18-field telemetry contract for other consumers.
+				meta = (str(route.resolve()), len(stats.ascent) - 1, armed)
+				if meta != published:
+					sidecar = out.with_name("ride-route.txt")
+					temp = sidecar.with_suffix(".tmp")
+					temp.write_text(f"{meta[0]}\n{meta[1]}\n", encoding="utf8")
+					temp.replace(sidecar)
+					published = meta
 				tmp = out.with_suffix(".tmp")
 				tmp.write_text(" ".join(map(str, values)) + chr(10), encoding="ascii")
 				tmp.replace(out)

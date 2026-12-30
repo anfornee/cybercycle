@@ -202,6 +202,8 @@ def observe(pose, hud, recorder):
 	started = time.time()
 	last_seq = None
 	seen = None
+	route_file = hud / "ride-route.txt"
+	route_revision = None
 	while True:
 		try:
 			status = pose / "route-status.txt"
@@ -215,6 +217,21 @@ def observe(pose, hud, recorder):
 			elif message == "stop":
 				recorder.pause()
 			elif 0 <= age < .55 and "Steering | " in row and "Steering | OFF" not in row:
+				if route_file.exists():
+					revision = route_file.stat().st_mtime_ns
+					if revision >= int(started * 1e9) and revision != route_revision:
+						selected = Path(route_file.read_text(encoding="utf8").splitlines()[0])
+						if selected.suffix.lower() != ".json":
+							raise ValueError("Unexpected HUD route")
+						if selected.stem != recorder.route or route_revision is None:
+							points = json.loads(selected.read_text(encoding="utf8"))["path"]
+							if recorder.path and selected.stem != recorder.route:
+								recorder.flush()
+								recorder.path.with_suffix(".end").write_text("partial")
+								recorder.__init__(recorder.folder, points, selected.stem)
+							else:
+								recorder.points, recorder.route = points, selected.stem
+						route_revision = revision
 				feed = hud / "ride.txt"
 				v = feed.read_text().split()
 				if len(v) == 18 and v[0] != last_seq and 0 <= now - feed.stat().st_mtime < .65:

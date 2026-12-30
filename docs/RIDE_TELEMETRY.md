@@ -79,3 +79,22 @@ lacked cadence at source. A missing value on both sides verifies omission only.
 For the next ride count actual RPM readings before comparing values.
 Pairing persists across Google CLI sign-outs. Start the recorder in a fresh
 terminal after setting TUDO_URL at user scope.
+
+## Climb 1419 verification
+
+The rider stopped early and chose Save & upload to Tudo in CET. Readback
+found one matching ID and a byte-identical original. All 85 stored samples
+matched the FIT on time, power and cadence. The journal recorded 213 m and
+71 positive RPM samples with a peak of 94 RPM.
+
+Start the desktop launcher with the route you intend to ride. A route switch
+can disarm resistance. Park and restart the helper to rearm. The observer
+reads both status formats and publishes ride-route.txt alongside ride.txt.
+The route panel shows the sampled point index and remaining distance. The
+450 ms display hold applies only to speed, progress and grade. The recorder
+continues to use the raw 18-field feed. Missing gear, heart rate, workout
+targets and threshold-dependent scores stay blank.
+
+A mocked CET replay held the displayed checkpoint and grade at 100 and 350 ms
+of missing position, then cleared both by 500 ms. A resistance state change
+cleared the hold immediately. Missing watts still triggered the stale warning.
