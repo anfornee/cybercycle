@@ -29,3 +29,7 @@
 Private route files and QZ recordings stay local. Keep the helper off between tests.
 
 [Gentle path comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · Keep the original Switchbacks 01 line as the reference. The gentle copy is optional pending visual lane review. Reverse simulation does not establish lane direction.
+
+## Live HUD verification
+
+The rider accepted the layout, full climb with stop and restart, and short retry. The [offline replay](../experiments/PHASE1.md#normalized-power-replay) restored normalized power. Confirm NP after 30 seconds of continuous watts in game. Physical resistance recovery remains open.

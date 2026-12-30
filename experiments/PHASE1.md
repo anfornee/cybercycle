@@ -513,3 +513,18 @@ Offline corner_limits on switchbacks-01 leaves all four centers at 30 mph. At 99
 ### Gentle switchbacks comparison
 
 2026-12-30 · Python 3.14 offline, helper off. See [comparison command](../docs/ROUTE_BUILDER.md#gentle-smoothing--offline-comparison). Goal: reduce heading fluctuations without widening the 17 mph bottom target. Maximum shift 6.45 cm at index 32. Total absolute change in successive heading increments fell from 161.87 to 92.42 degrees. At 17 and 20 mph both paths finished all three offsets in both directions. At 25 and 30 mph both lost the bottom turn at every offset. Fixed-speed steering simulation excludes braking. Traffic flags never changed from false in the two saved descent event histories. No lane clearance established. Both private copies retained. 48 Python tests passed.
+
+### Simulated HUD preview
+
+GOG CET 1.40 target, Lupa 2.9 Lua 5.1 mocked ImGui at 1920x1080. Expected and observed armed then off at 199 W, stale without watts, hidden then armed. Installed SHA256 matches source. Rider subsequently accepted the simulated layout. Check final left 20 versus target 17 and minimap clearance. If drawing fails inspect CET log for CyberCycle simulated HUD error. Exit and remove only mods/CyberCycleHUD to clean up.
+
+### Live climb HUD
+
+Combined test: GOG CET, Python 3.14, QZ DirCon. Rider accepted simulated layout. 1204 poses, 1260.43 m, gentle max shift 0.088 m. Parallel observer reported 23 RPM and 14 W. Lua 5.1 mock cleared watts and RPM after 0.8 s frozen sequence. Expected live cadence and uphill grade. Rider results follow. Exit observer after helper, remove ride.txt when stopped.
+Climb 1419 accepted in game. Rider confirmed deliberate stop and restart. 166.643 s at 340.12 m to 237.421 s at 340.30 m. 1256.68 m finish, peak error 0.50 m, 8184 decisions. Reset request 5 acknowledged. Offline replay with stationary zeros: 189 W average, 215 W NP, 104 kcal estimated, 441 ft route gain vs 442 ft captured. Solid digits installed after this ride.
+Climb short retry, same gentle line and controls. Parked pitch -1.13 deg. Rider accepted launch and readings. Manual telemetry stop at 234.61 m after 1406 decisions, peak error 0.488 m. Level 5 reset reply seq 18 status 0. HUD final 204 W average, 16 estimated kcal, 74 ft, 79 seconds, NP missing. Offline route-results replay 203 W average and 241 W NP. See replay below.
+
+### Normalized power replay
+
+Offline replay: 1406 short climb decisions with position absent at index 100 modulo 170. Original reset yielded blank NP. WorkoutFeed and clean replay both yielded 241 W NP, 203 W average. Lua 5.1 mocked drawing reported NP W 241 then NP W -- after 0.8 s frozen. Original transient reads were not logged. 53 tests passed. Observer restarted parked, live NP pending.
+Rider verified CyberCycle: toggle live HUD in game. Hide and restore passed.

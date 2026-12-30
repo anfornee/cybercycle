@@ -20,3 +20,27 @@ Start with the existing CET guide in game-mod/CyberCyclePose/init.lua and the st
 - Who is in control? Distinguish steering assistance, brake input, resistance disarm and lost telemetry. A calculated load or successful command reply cannot establish the physical level.
 
 Use synthetic data first. Compare the [successful descent](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) at about 20 mph approaching a 17 mph turn with a second frame where power is still arriving but resistance is disarmed. Verify that the rider can distinguish those states at riding distance. Check a stale feed with missing values separately. Mark simulated values in the preview. Keep the helper off and avoid hardware, game installation and control changes for this design pass.
+
+## Live climb HUD
+
+Copy [CyberCycleHUD](../game-mod/CyberCycleHUD/init.lua) into the CET mods directory as CyberCycleHUD/init.lua alongside CyberCyclePose. Reload all mods while parked before starting capture. Bind **CyberCycle: toggle live HUD** to hide or show the panels. The simulated preview was retired.
+
+Start one [route helper](HARDWARE_INTEGRATION.md#local-ride-profile) with its unbuffered stdout redirected to a fresh private log. From the repository root, use the same sampled route, QZ endpoint and helper process ID. Set $hudDir to the installed CyberCycleHUD folder.
+
+~~~powershell
+python -B -u experiments/climb_hud.py $helperLog $modDir "$hudDir/ride.txt" $dirconUrl $helperPid $route
+~~~
+
+Append --enable-resistance to the observer only when the helper was explicitly armed. The observer subscribes to QZ read-only and exits with the helper. ARMED comes from launch settings and logged faults. LAST SENT shows the request. Confirm physical load on the bike. Compare RPM against QZ before toggling the route. A stationary QZ stream can remain fresh after the bike disconnects.
+
+The observer replaces ride.txt with 18 space-separated fields. The HUD accepts legacy 11-field rows with blank stats. A frozen sequence clears after 0.65 seconds. Keep logs, captures and ride.txt private. Remove ride.txt after shutdown.
+
+| Reading | Source |
+| --- | --- |
+| MPH, grade, miles | Motorcycle speed along the route, effective grade and route progress |
+| W/kg, average, KCAL~ | Watts divided by 90.7 kg, time-weighted watts and estimated kcal at one per mechanical kJ |
+| NP W | Fourth root of the mean fourth power of rolling 30-second power averages, updated each second |
+| TSS | Blank until FTP is configured |
+| UP FT | Positive elevation changes along the sampled route since joining |
+
+A stationary zero counts during an active climb. Missing power or an explicit stop breaks the rolling window. For position gaps under 0.55 s only workout accounting retains the previous position while fresh power continues. See the [replay](../experiments/PHASE1.md#normalized-power-replay).

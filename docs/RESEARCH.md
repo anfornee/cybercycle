@@ -192,3 +192,7 @@ Before distribution review current publisher game and fan-content terms, each de
 [Switchbacks finish and moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) · The final route results reached 1053.72 m. QZ delivered 186 samples but the helper sent zero resistance commands. A successful steering finish alone cannot validate physical load control.
 
 [Gentle switchbacks comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · The candidate reduced variation in turn angle by 43% with 6.45 cm maximum movement. Both paths had the same fixed-speed completion counts. The two [traffic flags](ROUTE_BUILDER.md#finding-a-lane--proposed) gave no lane-edge distances.
+
+## Climb HUD evidence
+
+The read-only DirCon observer received cadence alongside the waiting helper. See the [ride tests](../experiments/PHASE1.md#live-climb-hud) and [position gap replay](../experiments/PHASE1.md#normalized-power-replay). For calorie estimation see [TrainerRoad on calories and power](https://support.trainerroad.com/hc/trainerroad-support/articles/115005942826-calories-and-power).

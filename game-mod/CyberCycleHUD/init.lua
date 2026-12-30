@@ -1,0 +1,178 @@
+-- Live read-only telemetry. Require a changing sequence after reload.
+local hidden = false
+local data, previous, age, poll = {}, nil, 10, 0
+registerForEvent("onUpdate", function(dt)
+	age = age + dt
+	poll = poll + dt
+	if poll < 0.08 then return end
+	poll = 0
+	local file = io.open("ride.txt", "r")
+	if not file then return end
+	local line = file:read("*l")
+	file:close()
+	local row = {}
+	for token in (line or ""):gmatch("%S+") do row[#row+1] = token end
+	if (#row == 18 or #row == 11) and row[1] ~= previous then
+		if previous then data, age = row, 0 end
+		previous = row[1]
+	end
+end)
+local cyan = {0.33, 0.96, 0.93, 1}
+local white = {0.97, 0.99, 1, 1}
+local muted = {0.69, 0.78, 0.84, 1}
+local amber = {1, 0.75, 0.35, 1}
+local coral = {1, 0.47, 0.36, 1}
+local navy = {0.035, 0.075, 0.13, 1}
+local scale, flags
+
+local function label(x, y, size, value, color)
+	local fontScale = size * scale / ImGui.GetTextLineHeight()
+	ImGui.SetWindowFontScale(fontScale)
+	ImGui.SetCursorPosX(x * scale)
+	ImGui.SetCursorPosY(y * scale)
+	local ink = color or muted
+	ImGui.TextColored(ink[1], ink[2], ink[3], ink[4], value or "--")
+	ImGui.SetWindowFontScale(1)
+end
+
+local function panel(name, x, y, width, height, color, draw)
+	ImGui.SetNextWindowPos(x, y, ImGuiCond.Always, 0, 0)
+	ImGui.SetNextWindowSize(width * scale, height * scale, ImGuiCond.Always)
+	ImGui.PushStyleColor(ImGuiCol.WindowBg, color[1], color[2], color[3], 0.97)
+	local visible = ImGui.Begin("##CyberCycleSim" .. name, flags)
+	local ok, reason = true, nil
+	if visible then ok, reason = pcall(draw) end
+	ImGui.End()
+	ImGui.PopStyleColor()
+	if not ok then error(reason) end
+end
+
+-- Draw integer-aligned segments with ImGui's solid button fill.
+-- The containing panel has NoInputs. No font texture is magnified.
+local segments = {
+	["0"]="abcdef", ["1"]="bc", ["2"]="abdeg", ["3"]="abcdg", ["4"]="bcfg",
+	["5"]="acdfg", ["6"]="acdefg", ["7"]="abc", ["8"]="abcdefg", ["9"]="abcdfg"
+}
+local bars = {
+	a={2,0,24,5}, b={21,4,5,18}, c={21,25,5,18}, d={2,42,24,5},
+	e={0,25,5,18}, f={0,4,5,18}, g={2,21,22,5}, dot={0,41,6,6}
+}
+local useSegments = true
+local function digits(x, value, ink)
+	local origin = x
+	local function pixel(n) return math.floor(n * scale + 0.5) end
+	local function bar(id, rect)
+		local left, top = pixel(x + rect[1]), pixel(34 + rect[2])
+		ImGui.SetCursorPosX(left)
+		ImGui.SetCursorPosY(top)
+		ImGui.Button(id, pixel(x + rect[1] + rect[3]) - left, pixel(34 + rect[2] + rect[4]) - top)
+	end
+	ImGui.PushStyleColor(ImGuiCol.Button, ink[1], ink[2], ink[3], 1)
+	local function paint()
+		for char in value:gmatch(".") do
+			local id = "##digit" .. origin .. "_" .. x
+			if char == "." then
+				bar(id, bars.dot)
+				x = x + 11
+			else
+				for key in segments[char]:gmatch(".") do bar(id .. key, bars[key]) end
+				x = x + 31
+			end
+		end
+	end
+	local ok, reason = pcall(paint)
+	ImGui.PopStyleColor()
+	if not ok then error(reason) end
+end
+
+local function render()
+	local width, height = GetDisplayResolution()
+	scale = math.min(width / 1481, height / 704)
+	local f = ImGuiWindowFlags
+	flags = (f.NoDecoration or (f.NoTitleBar + f.NoResize + f.NoScrollbar + f.NoCollapse))
+		+ (f.NoInputs or (f.NoMouseInputs + f.NoNavInputs + f.NoNavFocus))
+		+ f.NoSavedSettings + f.NoFocusOnAppearing + f.NoBringToFrontOnFocus
+	local v = age < 0.65 and data or {}
+	local armed = v[7] == "ARMED"
+	local riding = tonumber(v[2]) ~= nil
+	local stale = not tonumber(v[3])
+	local function fmt(i, pattern, factor)
+		local n = tonumber(v[i])
+		if n then return string.format(pattern, n * (factor or 1)) end
+	end
+	panel("Workout", 0, 0, 176, 145, navy, function()
+		label(11, 6, 17, "CYBERCYCLE", cyan)
+		label(133, 9, 11, "2077", white)
+		label(11, 26, 12, riding and "LIVE RIDE" or "WAITING", amber)
+		for i, title in ipairs({"INTERVAL", "STEP", "TIME LEFT", "TARGET W", "INTENSITY"}) do
+			label(11, 27 + i * 18, 12, title)
+			label(138, 27 + i * 18, 12, "--")
+		end
+	end)
+	local accent = armed and cyan or coral
+	panel("Resistance", 0, 148 * scale, 176, 30, accent, function()
+		label(8, 5, 18, armed and "RES ARMED" or (v[7] and "RES OFF" or "RES UNKNOWN"), navy)
+	end)
+	panel("Load", 0, 178 * scale, 176, 88, navy, function()
+		label(9, 3, 15, armed and "ARMED" or (v[7] and "DISARMED" or "CHECK BIKE"), white)
+		label(9, 24, 12, "LAST SENT   " .. (v[8] or "--"))
+		label(9, 40, 12, "PHYSICAL    N/A")
+		label(9, 63, 12, stale and "QZ STALE / CHECK BIKE" or "QZ POWER LIVE", stale and coral or cyan)
+	end)
+	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, 166, navy, function()
+		local function metric(x, title, value, size, color)
+			label(x, 10, 17, title)
+			if useSegments and size == 54 and tonumber(value) and #value <= 5 then
+				local ok, errorText = pcall(digits, x, value, color or white)
+				if not ok then
+					useSegments = false
+					print("CyberCycle digits: " .. tostring(errorText))
+					label(x, 31, 28, value, color or white)
+				end
+			else
+				label(x, 31, math.min(size, 28), value, color or white)
+			end
+		end
+		metric(15, "MPH", v[2], 54)
+		metric(142, "POWER W", v[3], 54, cyan)
+		metric(276, "RPM", fmt(10, "%.0f"), 54)
+		metric(384, "GEAR", nil, 28)
+		metric(463, "BPM", nil, 28)
+		metric(557, "MILES", fmt(5, "%.2f", 1/1609.344), 27)
+		local seconds = tonumber(v[18])
+		metric(646, "TIME", seconds and string.format("%d:%02d:%02d", math.floor(seconds/3600), math.floor(seconds/60)%60, seconds%60), 26)
+		local stats = {"W/KG", "TSS", "KCAL~", "AVG W", "NP W", "UP FT"}
+		for i, stat in ipairs(stats) do
+			label(15 + (i - 1) * 123, 106, 16, stat .. " " .. (v[11+i] or "--"))
+		end
+		label(15, 141, 17, v[9] and v[9] ~= "--" and "BEND" or "--", amber)
+		label(190, 141, 16, "TARGET " .. (v[9] or "--"), amber)
+		label(342, 142, 15, riding and "AUTO STEER" or "--", cyan)
+		label(451, 143, 13, riding and "LINE " .. v[11] or "--")
+		label(528, 140, 16, "")
+		label(571, 147, 14, "", amber)
+		label(623, 141, 16, "BRAKE --", white)
+	end)
+	panel("Route", width - 176 * scale, 219 * scale, 176, 157, navy, function()
+		for i, title in ipairs({"ROUTE", "CHECKPOINT", "TO GO / MI"}) do
+			label(10, i * 25 - 16, 13, title)
+			label(122, i * 25 - 16, 13, i == 3 and riding and string.format("%.2f", (tonumber(v[6])-tonumber(v[5]))/1609.344) or "--")
+		end
+		label(10, 88, 13, "GRADE")
+		label(10, 103, 26, fmt(4, "%+.1f%%"), white)
+		label(10, 136, 12, "MODE            LIVE", cyan)
+	end)
+end
+
+registerHotkey("cybercycle_sim_view", "CyberCycle: toggle live HUD", function()
+	hidden = not hidden
+end)
+
+registerForEvent("onDraw", function()
+	if hidden then return end
+	local ok, reason = pcall(render)
+	if not ok then
+		hidden = true
+		print("CyberCycle live HUD error: " .. tostring(reason))
+	end
+end)

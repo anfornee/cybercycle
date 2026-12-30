@@ -177,3 +177,9 @@ Keep the completed downhill steering and curvature preview as the comparison for
 ## 2026-12-30 · Route comparison and UI priority
 
 Retain the completed Switchbacks 01 reference for comparisons. Keep the gentle copy private and optional because the traffic flags cannot establish lane clearance. The rider chose [HUD design](UI_UX.md#first-rider-hud-preview) next. Physical resistance recovery remains open independently.
+
+## Live climb HUD
+
+Keep the removable CET overlay separate from control. A read-only QZ observer supplies watts and cadence. Log-derived resistance status cannot confirm physical load.
+
+Count real zero watts through a stop. Preserve fresh power during position gaps shorter than 0.55 s for workout accounting. Break the rolling window on missing power or explicit stop. Leave TSS blank pending rider FTP.

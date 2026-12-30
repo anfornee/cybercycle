@@ -4,6 +4,8 @@ Ride through Night City on an indoor bike. The goal is a local simulator where p
 
 **Milestone 1 complete.** Hands-free steering and power-driven riding passed rider review. [Milestone 2](docs/ROADMAP.md) is open for resistance recovery. See the [local testing guide](experiments/PHASE1.md) for ride evidence and the [hardware gate](docs/HARDWARE_INTEGRATION.md) before enabling writes.
 
+For the [live CET HUD](docs/UI_UX.md#live-climb-hud), run the read-only observer alongside the route helper. See the [climb results](experiments/PHASE1.md#live-climb-hud).
+
 Start with the [vision](docs/VISION.md), [milestones](docs/ROADMAP.md), [research evidence](docs/RESEARCH.md) and [decision log](docs/DECISIONS.md).
 
 | Area | Design |
