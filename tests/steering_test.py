@@ -17,6 +17,7 @@ class PairTrial(unittest.TestCase):
 		path = Mock()
 		path.read_text.side_effect = requests
 		with (
+			patch.dict("sys.modules", {"vgamepad": None}),
 			patch.object(helper.ctypes, 'WinDLL', return_value=user, create=True),
 			patch.object(helper, 'stamp', side_effect=[0, 110, 120]),
 			patch.object(helper.time, 'time_ns', side_effect=[100, 115, 125]),
@@ -55,5 +56,5 @@ class PairTrial(unittest.TestCase):
 	def test_release_on_lost_focus(self):
 		sent = []
 		focus = iter([True, False])
-		self.assertFalse(helper.pulse(sent.append, lambda: next(focus), lambda dt: None))
-		self.assertEqual(sent, [False, True])
+		self.assertFalse(helper.pulse(sent.append, lambda: next(focus), lambda dt: None, 1.0))
+		self.assertEqual(sent, [1.0, 0.0])

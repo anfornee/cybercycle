@@ -153,3 +153,23 @@ Begin with independent read-only probes and dependency-free Node experiments. Ke
 ## 2026-12-29 · Phase 1 follow-up
 
 - Accepted · Keep a documented local default launch profile for `route_trial.py` + QZ, with only route path and game PID treated as routine per-run variables.
+
+
+[First-right steering review](NATIVE_STEERING.md) · Retain analog steering. V33 completion is rider-session history. The available local trace ends early. Offline replay completed with 1.075 m peak error. Native point commands leave junction travel to game AI.
+
+
+Use fresh watts with a persistent SI speed state. Keep wheel speed diagnostic. Grade affects virtual motion only. A fresh zero coasts and missing power ends active assistance.
+
+
+[Full loop](../experiments/PHASE1.md#full-loop-recording-and-trial) · Follow the loaded course once by default. Reserve --first for 225 m checks. Longer time limits require the repository logger update.
+
+
+[Mid-loop pause](../experiments/PHASE1.md#mid-loop-pause) · Explicit route toggle restores local progress after position and heading checks. Offline only.
+
+2026-12-30 · Keep the low-speed lateral guard at 1.9 m. Allow brief heading lag into tight turns and faster stick reversal based on the [roundabout replay](../experiments/PHASE1.md#roundabout-reversal).
+
+2026-12-30 · Allow ordinary deceleration during live steering. Keep handbrake takeover. Limit game braking to sharp-corner overspeed with QZ. Use route curvature independently of trainer load and grade.
+
+## 2026-12-30 · Switchbacks baseline
+
+Keep the completed downhill steering and curvature preview as the comparison for future route changes. Preserve the existing grade scale and level 12 cap. A clean parked refusal may preserve prior arming. A live fault requires explicit rearming. Record trainer commands and observed physical load separately from pace targets. [Ride evidence](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry)

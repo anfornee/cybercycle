@@ -135,14 +135,13 @@ Latest live capture reached `route stop End of steering section` with continuous
 
 #### V33 run profile snapshot
 
-Current repeatable live values used in-session:
-
-- `--qz ws://192.168.0.153:36866`
-- `--live 12504` (replace with current game PID each launch)
-- `--mod "C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose"`
-- Route: `C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json`
+Historical GOG setup. Use the [current local ride profile](../docs/HARDWARE_INTEGRATION.md#local-ride-profile) with the current game PID, CET mod folder, phone endpoint and a private recorded path.
 
 Observed helper startup output: `Live steering waiting for route toggle`.
+
+#### V33 DirCon startup order note
+
+Observed failure mode after helper restart: repeated `DirCon connect failed: [WinError 10061]` while the phone still replied to ICMP ping. `Test-NetConnection $phoneAddress -Port $dirconPort` returned `False` until QZ was fully restarted and reconnected to the bike. After QZ reconnect, the same port test returned `True` and the helper resumed normal `DirCon connected` startup. Treat this as an order-of-operations gate: confirm QZ + bike are active and port 36866 is listening before route trial launch.
 
 ### First live section · Self-interruption reproduced and patched
 
@@ -416,3 +415,97 @@ Hand pedaling yielded 24 rpm and 13 W rising to 48 rpm and 30 W. After stopping,
 GOG CET scripting log confirmed mod load and hotkey registration. The first print-only trial left an empty mod log. Retry with explicit spdlog output. iPhone QZ 2.21.6 did not connect on candidate port 6666. Server settings remain unknown.
 
 Neither application was detected running during setup. The default Steam library did not list Cyberpunk. For each run record versions, exact setup, expected versus observed transitions, failure details and cleanup here. Pose access, automatic steering, braking, S29 signal validity and loss handling are untested.
+
+
+[First-right steering review](../docs/NATIVE_STEERING.md) · Retain analog steering. V33 completion is rider-session history. The available local trace ends early. Offline replay completed with 1.075 m peak error. Native point commands leave junction travel to game AI.
+
+
+### QZ power to speed
+
+Python 3.14 offline, no game, controller or trainer required. Run python -B -m unittest discover -s tests -p "*_test.py" from repo root. 27 passed including power launch, stale/missing release, zero watts with wheel speed, climb, downhill coast and flat decay. ViGEm denied bus access on import, so game_window now imports the driver locally and mocked window tests exclude it. Updated the old focus test to pass an explicit stick value and assert neutral on release. No live setup to remove.
+
+experiments/route_trial.py QZBridge.sample -> follow.live_drive -> SpeedController.step uses experiments/cycling.py CyclingModel.step. Assume 90.7 kg rider plus 11 kg bike, CdA 0.37 m², rolling coefficient 0.004, air density 1.225 kg/m³ and 97% efficiency. Bounded launch force, 50 ms substeps, 250 ms maximum elapsed update. Flat 300 s at 165/170/190/200 W gives 18.45/18.66/19.48/19.86 mph. These are modeled targets. Trace columns four and six are actual and target m/s. Grade uses existing 8 m elevation preview once moving, flat at launch. No grade transmission.
+
+Future 6th Street check after approval: start flat, put the rise and descent within 225 m, pedal steadily then coast over the crest. Compare actual and target through both slopes. Avoid a full stop mid-section because the existing low-speed guard ends the trial. QZ freshness measures message age only. No new route or live ride tested.
+
+### Full loop recording and trial
+
+Supersedes V15 section limits. Installed V17 capture alone stops at five minutes. In the repo game-mod/CyberCyclePose/init.lua allows 35 minutes capture and 30 minutes from route toggle. Updating the installed copy requires separate approval. Current Python helper allows five minutes to start, then 30 minutes. Shadow and live follow the entire loaded route once unless --first is supplied. Manual finish near the last 3 m, no automatic parking.
+
+With the helper off and AutoDrive off, toggle CyberCycle: toggle pose capture while mounted, ride continuously, stop and toggle capture off. Copy captures.txt immediately before another capture overwrites it. Run node experiments/route.mjs local-data/6th-street-poses.txt local-data/6th-street.json with a fresh filename. Check horizontalLength and saved sample count. A gap over 0.5 s or 10 units invalidates the trace. Keep private files local. Verify full route selection using the mocked follow test in tests/route_trial_test.py. No CET session exercised.
+
+### Mid-loop pause
+
+Repository logger and persistent DirCon helper must be updated together. Start a capture and route normally. Toggle recorded route trial off before a break, brake and remain on the same motorcycle. Keep capture on. Toggle the route again while aligned at the parked location, then pedal. Capture still expires after 35 minutes total. Each resumed segment gets a new trial clock. Ending capture clears resume eligibility. No checkpoint across helper restarts.
+
+CET endRoute writes stop and retains the vehicle for a toggle, rider override or mid-route low speed. publishRoute marks resumed poses. run_trial retains progress in memory, follow resets speed and steering history and validates position before launch. Local projection accepts up to 0.75 m behind or 4 m ahead with the existing start alignment, height and lateral checks. A rejected resume ends assistance. 32 Python tests passed offline with mocked input including parked resume, wrong heading, missing checkpoint and continuous progress. No CET reload or game input. Roll back the installed logger from its backup and restart the matching prior helper if necessary.
+
+### 6th Street live loop · QZ after low-speed fix
+
+GOG 2.51, CET, full 456 m course, resumed at 13.26 m. Helper reached End of steering section at 452.45 m after 1,659 decisions. Rider reported completing the loop, good turns, slow climb and faster descent. Over 50–100 m mean actual/target was 4.02/4.30 mph and over 215–320 m 21.94/21.85 mph. Roughly 193 W during the former using sample order, without synchronized watt timestamps. Verify the grade and power calibration before changing speed gains. Resistance off. Private traces excluded. No repeat needed for this observation.
+
+### 6th Street · scaled grade live finish
+
+Full-loop end reached at 452.51 m. All 21 DirCon writes including reset returned status 0. Requests ranged 3–10 vs 1–12 previously. Rider confirmed better feel and turns. At 330–359.76 m mean speed fell from 23.6 to 21.1 mph and peak absolute assisted offset from 1.425 (clipped) to 0.729 m. Previous guard exit at 359.76 m. Changes to speed and release coincided. For a small easing, set uphill levels per effective percent to 0.61 from 0.65. Offline recorded grade peak 7.325% maps to 9. Keep 60% grade scale, flat 5 and descent 0.50.
+
+### 6th Street sign-off and next loop
+
+**Milestone 1 complete by rider sign-off.** The rider confirmed both recent 6th Street finishes were hands-free and accepted the three-ride requirement. The earlier completion resumed at 13.26 m. No additional 6th Street repeat required.
+
+**Baseline to keep.** Full 456 m course, 457 points. Latest ride reached the finish at 452.50 m with 1,291 decisions and 0.6055 m peak assisted offset vs 0.729 m previously. Both cleared the last left near 360 m. Rider liked the final feel. Keep earlier stick release and the existing guard. Local 6th-gentle-012800 log shows levels 3-9 and acknowledged flat reset to 5. Helper shut down after ride.
+
+Use experiments/route_trial.py with QZ DirCon, 60% grade for speed and load, flat 5, uphill 0.61 and downhill 0.47 levels per adjusted grade point, outgoing range 1-12, 0.5 point deadband and 1 s interval. Launch divisor floor 0.4 m/s, drive cap 450 N. Keep --enable-resistance explicit. Use the full course without --first.
+
+**Original hill recording brief (completed).** Start on a flat straight. Aim for 1-2 km with a sustained 6-9% recorded climb (3.6-5.4% effective), linked lefts and rights and a comparable descent with room to coast before a bend. Leave helper and AutoDrive off. Toggle pose capture on while mounted, ride continuously, stop and toggle capture off. Copy captures.txt before another capture overwrites it. Use fresh names with node experiments/route.mjs local-data/hill-loop-01-poses.txt local-data/hill-loop-01.json. Check gaps, elevation profile, closure and full path. Keep private files out of Git.
+
+For the first comparison verify the game PID, installed logger and fresh QZ. Compare steady uphill watts and actual vs target speed, resistance transitions, zero-watt coasting and corner exit error. Separately verify physical unload on stale data and disconnect plus manual rearm before closing Milestone 2. Desktop start/stop, FIT save and optional Tudo export follow.
+
+### First hill comparison · 2026-12-30
+
+GOG Cyberpunk2077 PID 5044, matching CET logger, QZ DirCon, signed-off 60% and 5/0.61/0.47 profile. Expected one full 2475 m pass. Rider reports traffic impact on descent and keyboard finish after failed retoggles. Last assisted progress 1723.31 m, 7358 decisions. Private hill-loop-01-20261230-120324 replay contains 770 QZ samples including retries. Filter route-results to the last Lost reference line trial and average by decision at 615–915 m: 225 W, target 2.15 vs actual 1.70 game units/s. Reset reply 81 status 0. Helper stopped. Keep automatic disconnect recovery open. Test ambient traffic off/on at the same location before another physical climb.
+
+### Hill resistance ceiling
+
+2026-12-30 · First hill log seq 20 requested 12. Peak adjusted grade 13.769%. Offline 5 + 0.61 times adjusted grade rounds to 13 on 926 of 7358 decisions above the old ceiling. QZBridge opt-in raises only the upper clamp. Python unittest discovery route_trial_test.py passed 32 tests including 4001 grade comparisons. No device writes. Rider reports two cars disappeared after enabling Ghost Mode and no further traffic in sight.
+
+### Ghost Mode hill pass and downhill limit
+
+2026-12-30 · PID 43596, QZ iOS 2.21.6 DirCon, Ghost Mode ON, full hill baseline. Guardrail exit 1888.4 m at 19.60 m/s. Last 7860 rows of private 124122 route results: multiply tspeed by 2.237. Peak 48.16 mph. Absolute side over 1 m in 40/167 decisions above 40 mph vs 0/250 at 30–40. Flat reset seq 87 status 0, helper stopped. Next compare same descent with target limited to 13.4112 m/s and zero throttle at or above it. CET brake override prevents active braking. All 33 route trial tests passed offline. Check actual overshoot and corner exit before tuning steering.
+
+### Parked hill rejoin
+
+With --rejoin, start a fresh capture while stationary, aligned on the recorded lane near 1500 m. Toggle route once. For loss stop capture, park on a distinct straight away from crossings, start fresh capture and toggle again. Same-capture pause still requires the checkpoint. Keep private results and end capture when stopped.
+
+Offline Python 3.14 simulate(points[1500:], speed, offset) on hill-loop-01 with gain 0.38, offsets -0.5/0/0.5: 13.4112 m/s exited near 2073 m, 20 near 2077 m. Parked projection at 1500 succeeded. 34 trial tests passed. No live test. Compare actual speed and lateral error through 1888 and 2073 before changing steering.
+
+### Parked alignment feedback
+
+2026-12-30 · First two parked hill retries returned Lost reference line. Offline projection on the private course accepts the first 1.55 m offset at 1039.47 m and advises right 2.0 m and right 13 degrees on the second. Fresh --rejoin allows 1.85 m and 10 degrees. Guidance searches 12 m within 1.5 m elevation and ends the attempt before drive. Stop capture and start fresh after repositioning. 35 route tests passed. Verify CET feedback live.
+
+### Ghost downhill rejoin and resistance
+
+2026-12-30 · PID 43596, CET, QZ iPhone 2.21.6. Rider confirmed parked hint then successful alignment. Private 130102 log: rejected pose then 1039.8 m start, lost at 2078 m after 1655 decisions, last speed 11.18 m/s. Rider observed Merach 1 throughout. No DirCon sends or reset. Parked rejection previously disarmed the bridge. Preserve explicit arming only for clean parked projection failures. Live faults still latch. Helper stopped.
+
+Offline simulate(points[1500:], speed, offset), gain 0.38, offsets -0.5/0/0.5. Extra recovery alone failed near 2084–2086 at 13.41 m/s. Earlier preview plus faster stick slew and bounded recovery reached 2472 at 11.18 and 13.41 for all offsets. At 15.65 all exited near 2258. 37 route tests passed. Verify physical levels after a rejected alignment and compare corner exits live.
+
+### Roundabout reversal
+
+2026-12-30 · Ghost Mode, QZ 2.21.6, saved 130912 controller, 1515.9 m parked start. Expected finish. Lost reference at 2253 m (5.85 m/s). QZ acknowledged reset 27. Helper stopped. Pose 82.606 at 21.6 degrees lag and 1.74 m offset failed old projection and passed revised projection with progress initialized at 2253 and speed from last accepted decision. Recorded heading dropped to 55 degrees while path turned from 58 to 88. At up to 8 m/s allow 30 degrees only for same-direction lag on bends of at least 15 degrees across 6 m. Retain 0.8 s timeout and 1.9 m low-speed guard. Increase stick slew with curvature, tapering to existing fast settings by 11 m/s.
+
+Python offline simulate(points[2210:], speed, offset) on hill-loop-01 at 5.85, 6, 7, 8, 9, 10, 11.18 and 13.41 m/s and offsets -0.5/0/0.5 reached 2472 m in 24/24 vs 15/24 previously. At 5.85 centered, first positive stick after 2245 moved from 2250.14 to 2248.89 m. Approximate model previously passed 5.85 despite live loss. 43 Python tests passed. Verify in game from straight before roundabout.
+
+### Switchbacks 01 · offline baseline
+
+2026-12-30 · CET pose capture, Node 22.23.2, Python 3.14. Expected continuous downhill. Private switchbacks-01-poses.txt includes prior rides so split on last nonincreasing timestamp before running node experiments/route.mjs local-data/switchbacks-01-session.txt local-data/switchbacks-01.json with unused output. Earlier unmounted gap at 458.449 s belongs to old data. Latest 969 poses, 1057.71 horizontal metres, max interval 0.131 s and max step 1.94 m. 1058 points accepted by load_route. Drop 123.65 m. Peak 8 m grade -23.83% at 746. Main bend peaks at 354/506/745/945 m. Additional tight turn at 1031 m on flat.
+
+Offline simulate(path, speed, offset) and reversed path, default gain, offsets -0.5/0/0.5. All offsets finished both ways at 5 and 8 m/s. At 11 and 13.4112 m/s all timed out in recovery near original 1031–1032 downhill or 42–44 m into reverse. Test final bend separately. No game input or QZ writes. Helper off. Preserve original reference to compare future lane smoothing.
+
+### Switchbacks downhill · brake and bend preview
+
+2026-12-30 · PID 43596, CET, Ghost Mode, iPhone QZ 2.21.6. Private 133623 run cleared main turns near 354/506/745/945 at 28.8/28.9/29.1/29.6 mph. Expected finish. Lost at 1030.98 m, 11.77 m/s, steering saturated. Flat reset seq 30 acknowledged, helper stopped, original CET backed up privately. Rider reports banking on switchbacks and flat final left. No roll measurement. Input log shows Decelerate press/release. Replace prior route brake cancellation with throttle suppression. Keep handbrake, steering and AutoDrive takeover. Reload CET before using updated Python.
+
+Offline corner_limits on switchbacks-01 leaves all four centers at 30 mph. At 995/1015/1031 m target ceiling is 26.5/20.8/17 mph. simulate(path[980:], speed, 0) ends at 7.6 m/s and times out in recovery at 11.77. Constant-speed simulation cannot predict game brake response. 45 Python and 8 Node tests passed. Lua 5.1 syntax and mocked actions passed. Next verify rider brake and release on straight then actual turn-in speed, overshoot and line hold.
+
+### Switchbacks finish and moving retry
+
+2026-12-30 · GOG CET, Ghost Mode, QZ 2.21.6. Private 134557 trial completed at 1053.72 m, 1697 decisions. Last turn near 1031 m improved from 26.3 to 19.8 mph, 1045 m at 16.9. Rider accepted turns. Rider reported missing reset. Alignment hint then Park before rejoining disarmed writes before 9 m rejoin. Zero DirCon sends, 186 QZ samples preserved. Helper 41712 stopped. Treat moving preflight as parked refusal only before starting with clean bridge. Mocked retry through finish requests 1 then 5. 46 Python tests passed. Verify physical load and reset next ride.

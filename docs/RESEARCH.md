@@ -1,5 +1,7 @@
 # Research register
 
+See the [Tour de Night City 1.1.2 local review](TOUR_DE_NIGHT_CITY_REVIEW.md) for the package layout, rights and follow-up investigation.
+
 Initial review, 2026-12-28. These links identify starting points. No hardware or game tests have run.
 
 - [QZ](https://github.com/cagnulein/qdomyos-zwift) — Bridge project. Trace the installed build’s S29 data sources and external access options.
@@ -24,6 +26,8 @@ The [upstream WebSocket guide](https://raw.githubusercontent.com/cagnulein/qdomy
 These are published claims and design leads. Record exact revisions and review licenses before adopting dependencies or code.
 
 ## Evidence and release review
+
+[Rider and custom vehicle source map](TOUR_DE_NIGHT_CITY_REVIEW.md) traces the vehicle record, pose selection, limb targets, cadence-driven crank, road-speed wheels and reload recovery in the local manual package.
 
 [First live attempt](../experiments/PHASE1.md) recorded a right key press and immediate release. Simulated held-key feedback reproduced the helper conflict.
 
@@ -168,3 +172,21 @@ Next evidence focus:
 - Ghost Mode-assisted route validation before `.FIT` export and route checkpoint segmentation work.
 
 Before distribution review current publisher game and fan-content terms, each dependency license including QZ, tooling and FIT SDK terms, attribution, source obligations and bundling permissions. Track asset provenance. Exclude extracted game content and third-party binaries from packages until redistribution rights are established. Prefer linking to required tools. Project licensing and permitted release channels remain undecided.
+
+
+[First-right steering review](NATIVE_STEERING.md) · Retain analog steering. V33 completion is rider-session history. The available local trace ends early. Offline replay completed with 1.075 m peak error. Native point commands leave junction travel to game AI.
+
+
+[Offline speed checks](../experiments/PHASE1.md#qz-power-to-speed) use the roadmap benchmarks. QZ watt accuracy, frozen positive effort and motorcycle trigger response remain open.
+
+
+[Full loop](../experiments/PHASE1.md#full-loop-recording-and-trial) · Follow the loaded course once by default. Reserve --first for 225 m checks. Longer time limits require the repository logger update.
+
+
+[Mid-loop pause](../experiments/PHASE1.md#mid-loop-pause) · Explicit route toggle restores local progress after position and heading checks. Offline only.
+
+[Roundabout pose and simulation](../experiments/PHASE1.md#roundabout-reversal) · The delayed steering model missed the live dropout at 5.85 m/s. Use recorded projection checks alongside speed sweeps.
+
+[Switchbacks downhill](../experiments/PHASE1.md#switchbacks-downhill--brake-and-bend-preview) · Recorded eight-metre chords distinguish the tighter final turn. Rider-reported banking is unmeasured.
+
+[Switchbacks finish and moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) · The final route results reached 1053.72 m. QZ delivered 186 samples but the helper sent zero resistance commands. A successful steering finish alone cannot validate physical load control.

@@ -70,8 +70,13 @@ local actionTimes = {}
 local routeTrial
 local guide
 local routeStopped
+local pausedVehicle
 local function endRoute(reason)
 	if not routeTrial then return end
+	if reason == "Paused" or reason == "Rider override" or reason == "Need manual throttle" then
+		pausedVehicle = routeTrial.id
+		reason = "Paused | Toggle route to resume"
+	end
 	routeTrial = nil
 	routeStopped = true
 	guide = { hint = "Manual steering | " .. reason }
@@ -130,9 +135,11 @@ local function readAction(player, action)
 		or key == "handbrake" or key:find("brak") or key:find("decel")
 	if not driving and (elapsed > 15 or discoveryRows >= 500) then return end
 	local value = action:GetValue()
-	-- Manual riding is the source of the preview. Fail closed until the helper confirms mode.
+	-- Regular deceleration can coexist with live route steering. Keep handbrake takeover.
+	local serviceBrake = key ~= "handbrake" and (key:find("brak") or key:find("decel"))
+	if serviceBrake then actions.serviceBrake = math.abs(value) > 0.05 end
 	if routeTrial and not routeTrial.preview and math.abs(value) > 0.05 and
-		(manualOverride or key:find("autodrive")) then
+		((manualOverride and not serviceBrake) or key:find("autodrive")) then
 		endRoute("Rider override")
 	end
 	if window and manualOverride
@@ -485,16 +492,16 @@ end
 local function publishRoute()
 	local vehicle = manualVehicle()
 	if not vehicle or vehicle:GetEntityID().hash ~= routeTrial.id then return "Vehicle changed" end
-	if elapsed - routeTrial.start >= 120 then return "Time limit" end
+	if elapsed - routeTrial.start >= 30 * 60 then return "Time limit" end
 	local position, forward = vehicle:GetWorldPosition(), vehicle:GetWorldForward()
 	local speed = vehicle:GetCurrentSpeed()
 	if speed < 0 and speed > -0.2 then speed = 0 end
 	if speed < -0.1 then return "Speed invalid" end
 	local file, reason = io.open("route-pose.txt", "w")
 	if not file then return tostring(reason) end
-	local written, failure = file:write(string.format("%.4f %.5f %.5f %.5f %.6f %.6f %.5f%s\n",
+	local written, failure = file:write(routeTrial.resuming and "resume " or "", string.format("%.4f %.5f %.5f %.5f %.6f %.6f %.5f%s\n",
 		elapsed, position.x, position.y, position.z, forward.x, forward.y, speed,
-		routeTrial.preview and " preview" or ""))
+		routeTrial.preview and " preview" or (actions.serviceBrake and " braking" or "")))
 	local closed, problem = file:close()
 	if not written or not closed then return tostring(failure or problem) end
 	routeTrial.next = elapsed + 0.05
@@ -519,16 +526,20 @@ local function publishRoute()
 		end
 	end
 	if not routeTrial.lastAck and elapsed - routeTrial.start > 2 then return "Helper not connected" end
-	if routeTrial.lastAck and elapsed - routeTrial.lastAck > 0.5 then return "Helper silent" end
+	if routeTrial.lastAck and elapsed - routeTrial.lastAck > 2.0 then return "Helper silent" end
 end
 
 registerHotkey("cybercycle_route", "CyberCycle: toggle recorded route trial", function()
-	if routeTrial then endRoute("Rider stopped trial") return end
+	if routeTrial then endRoute("Paused") return end
 	if not recording then feedback("Start capture first") return end
-	if requestSent or window or recovery then feedback("Use a fresh capture") return end
+	if (requestSent and not pausedVehicle) or window or recovery then feedback("Use a fresh capture") return end
 	local vehicle = manualVehicle()
 	if not vehicle or manualInput() or actionErrors > 0 then feedback("Check manual controls") return end
-	routeTrial = { id = vehicle:GetEntityID().hash, start = elapsed, next = elapsed }
+	local id = vehicle:GetEntityID().hash
+	if pausedVehicle and pausedVehicle ~= id then feedback("Resume on the same bike") return end
+	routeTrial = { id = id, start = elapsed, next = elapsed, resuming = pausedVehicle ~= nil }
+	pausedVehicle = nil
+	routeStopped = false
 	guide = { hint = "Waiting for route helper" }
 	requestSent = true
 	table.insert(events, string.format("%.3f route start", elapsed))
@@ -611,6 +622,7 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 		return
 	end
 	events = { "Capture v17 reference=" .. activeReference .. " " .. table.concat(hookStatus, ", ") }
+	pausedVehicle = nil
 	routeStopped = false
 	guide, guideError = nil, false
 	window, laneState = nil, nil
@@ -642,7 +654,7 @@ registerForEvent("onUpdate", function(dt)
 	if not recording then return end
 	elapsed = elapsed + dt
 	if routeTrial then
-		if not (dt > 0 and dt <= 0.15) then
+		if not (dt > 0 and dt <= 2.0) then
 			endRoute("Update interrupted")
 		elseif elapsed >= routeTrial.next then
 			local ok, result = pcall(publishRoute)
@@ -720,5 +732,5 @@ registerForEvent("onUpdate", function(dt)
 	local line = string.format("CCPose %.3f %s", elapsed, tostring(result))
 	spdlog.info(line)
 	table.insert(samples, line)
-	if not ok or elapsed >= 300 then stopCapture() end
+	if not ok or elapsed >= 35 * 60 then stopCapture() end
 end)

@@ -7,12 +7,6 @@ import math
 import sys
 import time
 
-try:
-	import vgamepad as vg
-except ImportError:
-	vg = None
-
-
 def pulse(send, focused, wait, steer, ticks=12):
 	if not focused():
 		return False
@@ -61,14 +55,20 @@ def recovery_ticks(speed, inward, remaining):
 	return min(14, max(10, round(turn / 0.30)))
 
 
-def game_window(pid):
+def game_window(pid, *, connect_pad=False):
 	if pid <= 0:
 		raise ValueError("Expected the running game PID")
 	user = ctypes.WinDLL("user32", use_last_error=True)
 	user.GetForegroundWindow.restype = wintypes.HWND
 	user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 	user.GetAsyncKeyState.restype = ctypes.c_short
-	gamepad = None
+	try:
+		import vgamepad as vg
+	except ImportError:
+		vg = None
+	if connect_pad and not vg:
+		raise RuntimeError("Live QZ requires vgamepad")
+	gamepad = vg.VX360Gamepad() if connect_pad else None
 	pressed = {"left": False, "right": False}
 
 	def focused():

@@ -21,10 +21,29 @@ else:
 	import steering_pulse
 
 
+RIDER_WEIGHT_LBS = 200.0
+RIDER_HEIGHT_IN = 70.0
+BIKE_MASS_KG = 8.5
+AERO_CD = 0.74
+CRR = 0.004
+DRIVETRAIN_EFFICIENCY = 0.975
+
+BASE_FLAT_RESISTANCE = 5
+GRADE_SCALE = 0.60
+UPHILL_LEVELS_PER_PERCENT = 0.61
+DOWNHILL_LEVELS_PER_PERCENT = 0.47
+MIN_RESISTANCE_LEVEL = 1
+MAX_RESISTANCE_LEVEL = 12
+ENABLE_RESISTANCE_WRITES = False
+RESISTANCE_DEADBAND = 0.5
+RESISTANCE_INTERVAL = 1.0
+DIRCON_CONTROL_UUID = bytes.fromhex("00002ad900001000800000805f9b34fb")
+
 FIRST_SECTION = 225
+TRIAL_SECONDS = 30 * 60
 PARKED_CLOCK_RESYNC_MAX = 30
 MAX_SAMPLE_AGE = 0.3
-TELEMETRY_TIMEOUT = 0.8
+TELEMETRY_TIMEOUT = 2.0
 
 # Hybrid steering controller tuning (live-edit friendly)
 BASE_LOOKAHEAD = 4.0
@@ -40,11 +59,15 @@ KD = 0.6
 HIGH_SPEED_DAMPING = 0.05
 
 MAX_STICK_RATE = 2.5
+EXIT_RELEASE_SECONDS = 0.35
 STICK_SMOOTHNESS = 8.0
 
 STICK_DEADBAND = 0.06
 MAX_TICKS = 22
 HARD_SIDE = 1.9
+REJOIN_RADIUS = 1.85
+REJOIN_ALIGNMENT = math.cos(math.radians(10))
+GUIDANCE_RADIUS = 12.0
 GAMEPAD_X_SIGN = -1.0
 
 LATERAL_ASSIST_STRENGTH = 5.5
@@ -53,19 +76,16 @@ MAX_ALLOWED_DRIFT = 0.5
 ENABLE_CORNER_SPEED_CAP = False
 MAX_CORNER_SPEED = 12.5
 
-QZ_GRADE_DEADBAND = 0.5
-QZ_GRADE_RATE_LIMIT = 1.0
 CRUISE_TRIGGER = 0.22
 QZ_STALE_SECONDS = 2.0
-QZ_MIN_PEDAL_SPEED_KPH = 0.8
-QZ_MIN_PEDAL_WATTS = 8.0
+MAX_RIDE_SPEED_MPS = 30 * 0.44704
 SPEED_CTRL_THROTTLE_BASE = 0.15
 SPEED_CTRL_THROTTLE_KP = 0.12
-SPEED_CTRL_BRAKE_GAIN = 0.35
-SPEED_CTRL_BRAKE_MAX = 0.8
+CORNER_BRAKE_GAIN = 0.20
+CORNER_BRAKE_MAX = 0.35
 
 DIRCON_BIKE_UUID = bytes.fromhex("00002ad200001000800000805f9b34fb")
-DIRCON_SIM_UUID = bytes.fromhex("00002ad900001000800000805f9b34fb")
+
 
 
 def clamp(value, low, high):
@@ -94,6 +114,71 @@ class TelemetryState:
 
 
 class QZBridge:
+	@staticmethod
+	def target_level(grade_percent):
+		scale = UPHILL_LEVELS_PER_PERCENT if grade_percent >= 0 else DOWNHILL_LEVELS_PER_PERCENT
+		level = round(BASE_FLAT_RESISTANCE + grade_percent * scale)
+		return clamp(level, MIN_RESISTANCE_LEVEL, MAX_RESISTANCE_LEVEL)
+
+	def _send_level(self, level):
+		# Level 13 encodes as 130. Signed-char QZ builds may decode it as negative.
+		self.sequence = self.sequence % 255 + 1
+		payload = DIRCON_CONTROL_UUID + struct.pack("<Bh", 4, level * 10)
+		self.sock.sendall(struct.pack(">BBBBH", 1, 4, self.sequence, 0, len(payload)) + payload)
+		self.pending_write = self.sequence
+		self.sent_at = time.monotonic()
+		print(f"DirCon sent seq={self.sequence} target_level={level}", flush=True)
+
+	def update_resistance(self, grade, now):
+		if not self.enabled:
+			return
+		with self.lock:
+			if not self.enabled or self.scheme != "dircon" or not self.sock:
+				return
+			if now - self.last_write < RESISTANCE_INTERVAL:
+				return
+			if self.pending_write is not None:
+				if now - self.sent_at <= 2.0:
+					return
+				raise StopTrial("Unconfirmed QZ resistance")
+			level = self.target_level(grade)
+			if abs(grade - self.last_grade) < RESISTANCE_DEADBAND or level == self.last_level:
+				return
+			self.dirty = True
+			try:
+				self._send_level(level)
+			except OSError as error:
+				raise StopTrial("QZ resistance write failed") from error
+			self.last_grade, self.last_level, self.last_write = grade, level, now
+
+	def end_segment(self, reason):
+		if reason.startswith("Parked alignment | ") and not self.dirty:
+			return
+		self.reset_resistance(fault=reason not in ("Rider ended telemetry", "End of steering section", "Need manual throttle"))
+		if not self.enabled:
+			print("Resistance disarmed | Restart helper to rearm", flush=True)
+
+	def reset_resistance(self, fault=False):
+		with self.lock:
+			if fault:
+				self.enabled = False
+			if not self.dirty or self.scheme != "dircon":
+				return
+			# A release takes priority over the ordinary grade update interval.
+			try:
+				if not self.sock:
+					raise ConnectionError("link down")
+				self._send_level(BASE_FLAT_RESISTANCE)
+				print("QZ flat reset requested", flush=True)
+			except OSError as error:
+				self.enabled = False
+				print(f"QZ load unknown: {error}. Set resistance manually.", flush=True)
+			self.dirty = False
+			self.last_level = BASE_FLAT_RESISTANCE
+			self.last_grade = 0.0
+			self.last_write = time.monotonic()
+
+
 	def __init__(self, url):
 		self.url = url
 		self.scheme = ""
@@ -104,8 +189,14 @@ class QZBridge:
 		self.thread = None
 		self.lock = threading.Lock()
 		self.latest = None
-		self.last_grade = None
-		self.last_grade_at = 0.0
+		self.enabled = ENABLE_RESISTANCE_WRITES
+		self.sequence = 1
+		self.pending_write = None
+		self.sent_at = 0.0
+		self.last_grade = -math.inf
+		self.last_level = None
+		self.last_write = -math.inf
+		self.dirty = False
 		self._parse_url()
 
 	def _parse_url(self):
@@ -119,7 +210,7 @@ class QZBridge:
 		if not self.url:
 			return
 		if self.scheme == "dircon":
-			self.thread = threading.Thread(target=self._run_dircon, daemon=True)
+			self.thread = threading.Thread(target=self._reconnect_dircon, daemon=True)
 			self.thread.start()
 			return
 		def on_message(_, message):
@@ -137,6 +228,13 @@ class QZBridge:
 		self.thread = threading.Thread(target=app.run_forever, daemon=True)
 		self.thread.start()
 
+	def _reconnect_dircon(self):
+		while True:
+			self._run_dircon()
+			with self.lock:
+				self.latest = None
+			time.sleep(2)
+
 	def _run_dircon(self):
 		if not self.host:
 			return
@@ -149,21 +247,36 @@ class QZBridge:
 		self.sock = sock
 		print(f"DirCon connected {self.host}:{self.port}", flush=True)
 		pending = b""
+		last_packet = time.monotonic()
 		try:
 			sock.sendall(bytes([1, 5, 1, 0, 0, 17]) + DIRCON_BIKE_UUID + bytes([1]))
 			while True:
+				with self.lock:
+					if self.pending_write is not None and time.monotonic() - self.sent_at > 2:
+						raise ConnectionError("Unconfirmed QZ write. Check resistance manually.")
 				try:
 					chunk = sock.recv(4096)
 				except socket.timeout:
+					if time.monotonic() - last_packet > 5:
+						break
 					continue
 				if not chunk:
 					break
+				last_packet = time.monotonic()
 				pending += chunk
 				while len(pending) >= 6:
 					end = 6 + int.from_bytes(pending[4:6], "big")
 					if len(pending) < end:
 						break
 					frame, pending = pending[:end], pending[end:]
+					if len(frame) >= 6 and frame[:2] == bytes([1, 4]):
+						with self.lock:
+							if frame[2] == self.pending_write:
+								print(f"DirCon write reply seq={frame[2]} status={frame[3]}", flush=True)
+								self.pending_write = None
+								if frame[3]:
+									raise ConnectionError("QZ rejected resistance, check load manually")
+						continue
 					if frame[0] != 1 or frame[1] != 6 or frame[3] != 0 or frame[6:22] != DIRCON_BIKE_UUID:
 						continue
 					if end < 34 or int.from_bytes(frame[22:24], "little") != 0x264:
@@ -178,21 +291,19 @@ class QZBridge:
 		except OSError as error:
 			print(f"DirCon stream error: {error}", flush=True)
 		finally:
+			self.reset_resistance(fault=True)
+			with self.lock:
+				unconfirmed = self.pending_write is not None
+				self.pending_write = None
+				self.latest = None
+				self.sock = None
+			if unconfirmed:
+				print("QZ disconnected, load unknown. Check resistance manually.", flush=True)
 			try:
 				sock.close()
 			except OSError:
 				pass
-			if self.sock is sock:
-				self.sock = None
 			print("DirCon disconnected", flush=True)
-
-	def throttle(self):
-		sample = self.sample()
-		if not sample or not sample["fresh"]:
-			return None
-		speed = sample["speed_kph"] if sample["speed_kph"] is not None else 0.0
-		watts = sample["watts"] if sample["watts"] is not None else 0.0
-		return clamp(max(speed / 40.0, watts / 320.0), 0.0, 1.0)
 
 	def sample(self):
 		with self.lock:
@@ -200,52 +311,16 @@ class QZBridge:
 		if not row:
 			return None
 		age = time.monotonic() - row["t"]
-		speed_kph = row["speed"] if isinstance(row.get("speed"), (int, float)) and row.get("speed") >= 0 else None
-		watts = row["watts"] if isinstance(row.get("watts"), (int, float)) and row.get("watts") >= 0 else None
+		speed_kph = row["speed"] if isinstance(row.get("speed"), (int, float)) and math.isfinite(row["speed"]) and row["speed"] >= 0 else None
+		watts = row["watts"] if isinstance(row.get("watts"), (int, float)) and math.isfinite(row["watts"]) and row["watts"] >= 0 else None
 		cadence = row["cadence"] if isinstance(row.get("cadence"), (int, float)) and row.get("cadence") >= 0 else None
-		pedaling = (speed_kph is not None and speed_kph >= QZ_MIN_PEDAL_SPEED_KPH) or (watts is not None and watts >= QZ_MIN_PEDAL_WATTS)
-		if speed_kph is not None:
-			target_speed_mps = speed_kph / 3.6
-		elif watts is not None:
-			target_speed_mps = clamp(watts * 0.03, 0.0, 12.0)
-		else:
-			target_speed_mps = 0.0
 		return {
 			"fresh": age <= QZ_STALE_SECONDS,
 			"age": age,
 			"speed_kph": speed_kph,
 			"watts": watts,
 			"cadence": cadence,
-			"pedaling": pedaling,
-			"target_speed_mps": target_speed_mps,
 		}
-
-	def push_grade(self, grade):
-		now = time.monotonic()
-		if self.last_grade is not None and abs(grade - self.last_grade) < QZ_GRADE_DEADBAND:
-			return
-		if now - self.last_grade_at < QZ_GRADE_RATE_LIMIT:
-			return
-		self.last_grade = grade
-		self.last_grade_at = now
-		if self.scheme == "dircon":
-			if not self.sock:
-				return
-			encoded = int(clamp(round(grade * 100), -2000, 2000))
-			payload = struct.pack("<hhBB", 0, encoded, 0, 0)
-			frame = bytes([1, 5, 1, 0, 0, 16 + len(payload)]) + DIRCON_SIM_UUID + payload
-			try:
-				self.sock.sendall(frame)
-			except OSError:
-				pass
-			return
-		if not self.ws:
-			return
-		try:
-			self.ws.send(json.dumps({"msg": "change_resistance", "content": {"grade": round(grade, 2)}}))
-		except Exception:
-			pass
-
 
 def load_route(file):
 	data = json.loads(Path(file).read_text(encoding="utf8"))
@@ -272,28 +347,54 @@ class Follower:
 		self.points = points
 		self.progress = 0
 		self.started = False
+		self.rejoined = False
+		self.recovery_since = None
 		self.last_side = None
 		self.last_time = None
 		self.prev_effective_error = 0
 		self.current_stick = 0
 		self.telemetry = None
 
-	def step(self, pose, now):
-		if not (pose.speed >= 0.5 and all(math.isfinite(v) for v in vars(pose).values())):
+	def rejoin(self, pose):
+		if self.started:
+			raise StopTrial("Cannot rejoin an active ride")
+		try:
+			if abs(pose.speed) >= 0.1:
+				raise StopTrial("Park before rejoining")
+			self.progress = self.project(pose, search_route=True)[1]
+		except StopTrial as rejection:
+			raise StopTrial("Parked alignment | " + str(rejection)) from rejection
+		self.rejoined = True
+
+	def bend(self, progress):
+		"""Signed heading change across six metres of the sampled route."""
+		i0 = max(0, min(len(self.points) - 2, int(progress)))
+		i1 = max(0, i0 - 3)
+		i2 = min(len(self.points) - 1, i0 + 3)
+		h1 = math.atan2(self.points[i0][1] - self.points[i1][1], self.points[i0][0] - self.points[i1][0])
+		h2 = math.atan2(self.points[i2][1] - self.points[i0][1], self.points[i2][0] - self.points[i0][0])
+		return math.remainder(h2 - h1, math.tau)
+
+	def project(self, pose, *, search_route=False):
+		if not all(math.isfinite(v) for v in vars(pose).values()):
 			raise StopTrial("Speed outside trial range")
 		fx, fy = math.cos(pose.yaw), math.sin(pose.yaw)
 		best = None
 		base = int(self.progress)
 		# A local search prevents shortcuts to another leg at a crossing.
-		limit = base + 6 if self.started else 60
-		for i in range(max(0, base - 2), min(limit, len(self.points) - 1)):
+		limit = base + 6 if self.started or self.progress else 60
+		if search_route:
+			limit = len(self.points) - 1
+			match = None
+			nearest = None
+		for i in range(0 if search_route else max(0, base - 2), min(limit, len(self.points) - 1)):
 			x, y, z = self.points[i]
 			bx, by, bz = self.points[i + 1]
 			ux, uy = bx - x, by - y
 			length = math.hypot(ux, uy)
 			tx, ty = ux / length, uy / length
 			dot = (ux * fx + uy * fy) / length
-			if dot < 0.94:
+			if not search_route and not self.started and dot < 0.94:
 				continue
 			dx, dy = pose.x - x, pose.y - y
 			fraction = min(1, max(0, (dx * ux + dy * uy) / length**2))
@@ -302,17 +403,71 @@ class Follower:
 			if height > 1.5:
 				continue
 			error = math.hypot(dx - fraction * ux, dy - fraction * uy)
+			if search_route:
+				if error <= GUIDANCE_RADIUS and (nearest is None or error < nearest[0]):
+					nearest = error, cx, cy, tx, ty
+				if error > REJOIN_RADIUS or dot < REJOIN_ALIGNMENT:
+					continue
+				if match is None:
+					match = i + fraction
+				elif i + fraction - match > 4:
+					raise StopTrial("Ambiguous rejoin, move away from crossing")
 			if best is None or error < best[0]:
 				best = error, i + fraction, (dy * ux - dx * uy) / length, dot, tx, ty, cx, cy
-		if best is None or best[0] > 2:
+		if search_route and best is None:
+			if nearest is None:
+				raise StopTrial("No route within 12 m at this height")
+			_, cx, cy, tx, ty = nearest
+			dx, dy = cx - pose.x, cy - pose.y
+			side = tx * dy - ty * dx
+			along = tx * dx + ty * dy
+			angle = math.degrees(math.remainder(math.atan2(ty, tx) - pose.yaw, math.tau))
+			hints = []
+			if abs(side) >= 0.1:
+				hints.append(f"Move {'left' if side > 0 else 'right'} {abs(side):.1f} m")
+			if abs(along) >= 0.5:
+				hints.append(f"{'Ahead' if along > 0 else 'Back'} {abs(along):.1f} m along route")
+			if abs(angle) >= 1:
+				hints.append(f"Turn {'left' if angle > 0 else 'right'} {abs(angle):.0f} deg")
+			raise StopTrial(" | ".join(hints) or "Park closer to route")
+		# During a fast turn, project onto the nearest segment even if yaw lags.
+		# Keep the steering target tight and bound the time spent outside normal limits.
+		margin = clamp((pose.speed - 8) / 6, 0.0, 1.0) if self.started else 0.0
+		if best is None or best[0] > 2 + margin:
+			raise StopTrial("Lost reference line")
+		min_alignment = 0.94 - 0.20 * margin
+		if self.started and best[3] < min_alignment and pose.speed <= 8:
+			# Allow heading lag only toward a sharp bend, never on a straight or wrong-way exit.
+			turn = self.bend(best[1])
+			yaw_error = fx * best[5] - fy * best[4]
+			if abs(turn) >= math.radians(15) and turn * yaw_error > 0:
+				min_alignment = math.cos(math.radians(30))
+		if best[3] < min_alignment:
 			raise StopTrial("Lost reference line")
 		error, progress, side, alignment, route_tx, route_ty, _, _ = best
-		if abs(side) > HARD_SIDE:
+		if abs(side) > HARD_SIDE + margin:
 			raise StopTrial("Outside route guardrail")
-		if not self.started and (error > 1.5 or alignment < 0.99):
+		if not self.started and (search_route or self.rejoined):
+			if error > REJOIN_RADIUS or alignment < REJOIN_ALIGNMENT:
+				raise StopTrial("Recheck parked alignment")
+		elif not self.started and (error > 1.5 or alignment < 0.99):
 			raise StopTrial("Start nearer the first point and face along the route")
 		if self.started and (progress < self.progress - 0.75 or progress > self.progress + 4):
 			raise StopTrial("Route progress discontinuity")
+		return best
+
+	def step(self, pose, now):
+		if pose.speed < 0.5:
+			raise StopTrial("Speed outside trial range")
+		error, progress, side, alignment, route_tx, route_ty, _, _ = self.project(pose)
+		if error > 2 or abs(side) > HARD_SIDE or alignment < 0.94:
+			if self.recovery_since is None:
+				self.recovery_since = now
+			elif now - self.recovery_since >= 0.8:
+				raise StopTrial("Corner recovery timed out")
+		else:
+			self.recovery_since = None
+		fx, fy = math.cos(pose.yaw), math.sin(pose.yaw)
 		self.started = True
 		self.progress = max(self.progress, progress)
 		left = len(self.points) - 1 - self.progress
@@ -328,18 +483,16 @@ class Follower:
 		assisted_side = clamp(assisted_side, -0.75 * HARD_SIDE, 0.75 * HARD_SIDE)
 
 		effective_speed = min(pose.speed, MAX_CORNER_SPEED) if ENABLE_CORNER_SPEED_CAP else pose.speed
+		# Start winding the stick earlier on fast approaches despite input lag.
+		fast = clamp((pose.speed - 8) / 3, 0.0, 1.0)
+		preview_floor = MIN_LOOKAHEAD + 4 * fast
 		lookahead_distance = clamp(
 			BASE_LOOKAHEAD + pose.speed * SPEED_LOOKAHEAD_MULTIPLIER,
 			MIN_LOOKAHEAD,
 			MAX_LOOKAHEAD,
 		)
-		i0 = max(0, min(len(self.points) - 2, int(self.progress)))
-		i1 = max(0, i0 - 3)
-		i2 = min(len(self.points) - 1, i0 + 3)
-		h1 = math.atan2(self.points[i0][1] - self.points[i1][1], self.points[i0][0] - self.points[i1][0])
-		h2 = math.atan2(self.points[i2][1] - self.points[i0][1], self.points[i2][0] - self.points[i0][0])
-		curvature = min(1.0, abs(math.remainder(h2 - h1, math.tau)) / math.radians(35))
-		lookahead_distance = MIN_LOOKAHEAD + (lookahead_distance - MIN_LOOKAHEAD) * (1.0 - curvature)
+		curvature = min(1.0, abs(self.bend(self.progress)) / math.radians(35))
+		lookahead_distance = preview_floor + (lookahead_distance - preview_floor) * (1.0 - curvature)
 		lookahead = min(left, lookahead_distance)
 		x, y, _ = at(self.points, self.progress + lookahead)
 		dx, dy = x - pose.x, y - pose.y
@@ -363,7 +516,17 @@ class Follower:
 		raw_steer = clamp(dynamic_kp * effective_error + KD * derivative - 0.06 * side_rate, -1.0, 1.0)
 
 		# 4) Rate-limited and smoothed virtual stick
-		delta = clamp(raw_steer - self.current_stick, -MAX_STICK_RATE * dt, MAX_STICK_RATE * dt)
+		# Release into neutral sooner when closing on the line after a strong turn.
+		# Keep the original slew limit for building stick in either direction.
+		rate = MAX_STICK_RATE + 3.5 * fast
+		# Give the stick time to reverse through a tight S-bend at moderate speed.
+		rate += 4.0 * curvature * clamp((pose.speed - 4) / 2, 0.0, 1.0) * (1.0 - fast)
+		if (abs(self.current_stick) > 0.1 and self.current_stick * side_rate > 0
+				and abs(assisted_side) <= abs(side_rate) * EXIT_RELEASE_SECONDS
+				and self.current_stick * raw_steer <= 0):
+			rate *= 1.8
+			raw_steer = 0.0
+		delta = clamp(raw_steer - self.current_stick, -rate * dt, rate * dt)
 		clamped_target = self.current_stick + delta
 		alpha = 1.0 - math.exp(-STICK_SMOOTHNESS * dt)
 		self.current_stick += (clamped_target - self.current_stick) * alpha
@@ -387,34 +550,85 @@ class Follower:
 		return assisted_side, self.current_stick
 
 
+class CyclingPhysics:
+	def __init__(self):
+		rider_kg = RIDER_WEIGHT_LBS * 0.45359237
+		height_m = RIDER_HEIGHT_IN * 0.0254
+		self.mass = rider_kg + BIKE_MASS_KG
+		self.cda = AERO_CD * (0.0276 * height_m ** 0.725 * rider_kg ** 0.425 + 0.1647)
+		self.v_mps = 0.0
+
+	def step(self, watts, grade_percent, dt):
+		theta = math.atan(grade_percent / 100.0)
+		gravity = self.mass * 9.8067
+		drive = min(450.0, DRIVETRAIN_EFFICIENCY * max(0.0, watts) / max(self.v_mps, 0.4))
+		opposing = (gravity * math.sin(theta) + CRR * gravity * math.cos(theta)
+			+ 0.5 * 1.225 * self.cda * self.v_mps ** 2)
+		self.v_mps = max(0.0, self.v_mps + (drive - opposing) / self.mass * dt)
+		return self.v_mps
+
+
 class SpeedController:
 	def __init__(self):
 		self.last_t = None
+		self.model = CyclingPhysics()
 
-	def step(self, target_speed_mps, current_speed_mps, now, pedaling):
+	def step(self, watts, grade_percent, current_speed_mps, now, speed_kph=None, limit=MAX_RIDE_SPEED_MPS, braking=False):
+		if self.last_t is None:
+			self.model.v_mps = current_speed_mps
+			dt = 0.05
+		else:
+			dt = clamp(now - self.last_t, 0.0, 0.25)
 		self.last_t = now
-		target = max(0.0, float(target_speed_mps))
+		if watts is None:
+			self.model.v_mps = speed_kph / 3.6
+		else:
+			self.model.step(watts, grade_percent, dt)
+		if braking:
+			self.model.v_mps = min(self.model.v_mps, max(0.0, current_speed_mps))
+		self.model.v_mps = min(self.model.v_mps, limit)
+		target = self.model.v_mps
 		current = max(0.0, float(current_speed_mps))
-		if target <= 0.1:
+		if braking or target <= 0.0 or current >= limit:
 			throttle = 0.0
 		else:
 			throttle = clamp(SPEED_CTRL_THROTTLE_BASE + (target - current) * SPEED_CTRL_THROTTLE_KP, 0.0, 1.0)
 		brake = 0.0
-		if current > 1.0 and current > target + 0.5:
-			brake = clamp((current - target - 0.5) * SPEED_CTRL_BRAKE_GAIN, 0.0, SPEED_CTRL_BRAKE_MAX)
-		if current <= 1.0 or (target <= 0.1 and current <= 1.0):
-			brake = 0.0
-		return throttle, brake
+		# Ordinary overspeed coasts. Only apply the game brake for corner overspeed.
+		if limit < MAX_RIDE_SPEED_MPS and current > limit + 0.3:
+			brake = min(CORNER_BRAKE_MAX, (current - limit - 0.3) * CORNER_BRAKE_GAIN)
+		return throttle, brake, target
+
+
+def route_curvature(points, i):
+	"""Heading change in radians per metre over two adjacent four-metre chords."""
+	a, b, c = points[i-4], points[i], points[i+4]
+	entry = math.atan2(b[1] - a[1], b[0] - a[0])
+	exit_yaw = math.atan2(c[1] - b[1], c[0] - b[0])
+	return abs(math.remainder(exit_yaw - entry, math.tau)) / 4
+
+
+def corner_limits(points):
+	"""One-metre path. Leave broad bends alone and preview sharp turns in both directions."""
+	limits = [MAX_RIDE_SPEED_MPS] * len(points)
+	for i in range(4, len(points) - 4):
+		curvature = route_curvature(points, i)
+		# Smoothly lower the target between 4.5 and 5.5 degrees per metre.
+		severity = clamp(math.degrees(curvature) - 4.5, 0.0, 1.0)
+		limits[i] -= severity * (MAX_RIDE_SPEED_MPS - 17 * 0.44704)
+	# v² = exit_speed² + 2 * deceleration * distance. Allow 1.35 m/s².
+	for i in range(len(limits) - 2, -1, -1):
+		limits[i] = min(limits[i], math.sqrt(limits[i+1] ** 2 + 2 * 1.35))
+	for i in range(1, len(limits)):
+		limits[i] = min(limits[i], math.sqrt(limits[i-1] ** 2 + 2 * 1.5))
+	return limits
 
 
 def pace_plan(points, cruise):
 	"""Offline only. Limit yaw demand and anticipate bends without changing the path."""
 	plan = [cruise] * len(points)
 	for i in range(4, len(points) - 4):
-		a, b, c = points[i-4], points[i], points[i+4]
-		first = math.atan2(b[1]-a[1], b[0]-a[0])
-		second = math.atan2(c[1]-b[1], c[0]-b[0])
-		bend = abs(math.remainder(second - first, math.tau)) / 4
+		bend = route_curvature(points, i)
 		if bend > 0:
 			plan[i] = min(cruise, math.radians(14) / bend)
 	for i in range(len(plan) - 2, -1, -1):
@@ -476,39 +690,51 @@ def parse_pose(message):
 	return t, Pose(x, y, z, math.atan2(fy, fx), speed)
 
 
-def follow(points, path, focused, held, send_key, live, display=None, qz=None, cruise_trigger=CRUISE_TRIGGER):
-	"""One session only. The rider owns acceleration and braking."""
-	follower = Follower(points[:FIRST_SECTION + 1])
+def follow(points, path, focused, held, send_key, live, display=None, qz=None, cruise_trigger=CRUISE_TRIGGER, checkpoint=None):
+	"""One explicitly armed segment, with fresh control state on resume."""
+	follower = Follower(points)
 	started = time.time_ns()
 	previous = steering_pulse.stamp(path)
 	past = None
+	sample_time = None
 	past_pose = None
 	last_message = None
 	last_speed = None
-	deadline = time.monotonic() + 300
+	deadline = math.inf
 	last_seen = time.monotonic()
+	neutralized = False
 	trace = []
 	next_display = 0
 	plan = pace_plan(follower.points, 8)
+	limits = corner_limits(follower.points)
 	speed_ctrl = SpeedController()
 	next_qz_log = 0.0
+	watts = None
+	grade = 0.0
 
 	def live_drive(now, speed_mps):
-		nonlocal next_qz_log
+		nonlocal next_qz_log, watts, grade
 		if not qz:
-			return cruise_trigger, 0.0, cruise_trigger * 12.0
+			return (0.0 if braking else cruise_trigger), 0.0, cruise_trigger * 12.0
 		sample = qz.sample()
-		if sample and now >= next_qz_log:
-			next_qz_log = now + 1.0
-			speed_label = "n/a" if sample["speed_kph"] is None else f"{sample['speed_kph']:.2f}"
-			watts_label = "n/a" if sample["watts"] is None else f"{sample['watts']:.0f}"
-			cadence_label = "n/a" if sample.get("cadence") is None else f"{sample['cadence']:.1f}"
-			print(f"QZ speed={speed_label} kph cadence={cadence_label} rpm watts={watts_label} age={sample['age']:.2f}s", flush=True)
-		if not sample or not sample["fresh"]:
+		watts = sample["watts"] if sample else None
+		speed_kph = sample.get("speed_kph") if sample else None
+		if not sample or not sample["fresh"] or (watts is None and speed_kph is None):
+			if follower.started or speed_ctrl.last_t is not None:
+				raise StopTrial("Lost QZ power")
 			return 0.0, 0.0, 0.0
-		target_speed_mps = sample["target_speed_mps"]
-		throttle, brake = speed_ctrl.step(target_speed_mps, speed_mps, now, sample["pedaling"])
-		return throttle, brake, target_speed_mps
+		grade = GRADE_SCALE * follower.telemetry.smoothed_grade_percent if follower.telemetry else 0.0
+		limit = limits[int(follower.progress)]
+		throttle, brake, target = speed_ctrl.step(watts, grade, speed_mps, now, speed_kph, limit, braking)
+		if ENABLE_RESISTANCE_WRITES and follower.started and watts is not None:
+			qz.update_resistance(grade, now)
+		elif ENABLE_RESISTANCE_WRITES and watts is None:
+			qz.reset_resistance(fault=True)
+		if now >= next_qz_log:
+			next_qz_log = now + 1.0
+			print(f"QZ watts={watts} effective_grade_percent={grade:.2f} target_speed_mps={target:.2f} "
+				f"tspeed={speed_mps:.2f} target_level={QZBridge.target_level(grade)}", flush=True)
+		return (0.0 if speed_mps > target + 0.5 else throttle), brake, target
 
 	def show(t, label):
 		if not display:
@@ -532,6 +758,10 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			now = time.monotonic()
 			if past is not None and not available():
 				raise StopTrial("Override, focus loss or telemetry timeout")
+			# Keep the session alive through a hitch without holding the previous trigger.
+			if live and past is not None and now - last_seen >= MAX_SAMPLE_AGE and not neutralized:
+				send_key(0.0, 0.0, 0.0)
+				neutralized = True
 			stamp = steering_pulse.stamp(path)
 			if stamp <= max(previous, started):
 				time.sleep(0.008)
@@ -550,21 +780,44 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 				previous = stamp
 				continue
 			age = (time.time_ns() - stamp) / 1e9
-			if not 0 <= age < MAX_SAMPLE_AGE or not available():
+			# The moving watchdog starts with the first fresh pose after the rider toggle.
+			if past is not None and MAX_SAMPLE_AGE <= age < TELEMETRY_TIMEOUT:
+				previous = stamp
+				continue
+			if not 0 <= age < MAX_SAMPLE_AGE or not available(allow_timeout=past is None):
 				raise StopTrial("Stale sample or override")
 			if message.endswith(" preview\n"):
 				if live:
 					raise StopTrial("Preview-only telemetry")
 				message = message.removesuffix(" preview\n")
-			t, pose = parse_pose(message)
+			braking = message.endswith(" braking\n")
+			if braking:
+				message = message.removesuffix(" braking\n") + "\n"
+			resuming = message.startswith("resume ")
+			t, pose = parse_pose(message.removeprefix("resume "))
+			sample_time = t
+			if past is not None and resuming != last_message.startswith("resume "):
+				raise StopTrial("Session changed")
+			if past is None and not resuming and getattr(run_trial, "rejoin", False):
+				follower.rejoin(pose)
+				print(f"Parked rejoin at {follower.progress:.1f} m", flush=True)
+			if past is None and resuming:
+				if checkpoint is None:
+					raise StopTrial("No saved position")
+				follower.progress = checkpoint
+			if resuming and not follower.started:
+				# Validate even at rest, before sending a launch trigger.
+				_, along, _, _, _, _, _, _ = follower.project(pose)
+				if not checkpoint - 0.75 <= along <= checkpoint + 4:
+					raise StopTrial("Outside paused segment")
 			control_speed = pose.speed
 			if past is not None and past_pose is not None and t - past >= 0.05:
 				derived = math.hypot(pose.x - past_pose.x, pose.y - past_pose.y) / (t - past)
 				if control_speed < 0.5 <= derived:
 					control_speed = derived
 			if past is None:
-				deadline = now + 120
-			elif not 0 < t - past <= 0.2:
+				deadline = now + TRIAL_SECONDS
+			elif not 0 < t - past <= (TELEMETRY_TIMEOUT if follower.started else 0.2):
 				parked = (not follower.started and 0 < t - past <= PARKED_CLOCK_RESYNC_MAX
 					and abs(last_speed) < 0.1 and abs(pose.speed) < 0.1)
 				print(f"Pose clock {past:.4f} -> {t:.4f}, speed {pose.speed:.3f}, parked={parked}", flush=True)
@@ -575,9 +828,14 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			last_message, last_speed = message, pose.speed
 			previous, past, past_pose = stamp, t, pose
 			last_seen = now
-			if not follower.started and -0.1 <= control_speed < 0.5:
+			neutralized = False
+			if -0.1 <= control_speed < 0.5 and (not follower.started or (live and qz)):
+				# The bike can dip below steering speed while the trainer spins up.
+				# Keep the power model running without steering or advancing the route.
+				if follower.started:
+					follower.project(pose)
 				if live:
-					throttle, brake, _ = live_drive(now, 0.0)
+					throttle, brake, _ = live_drive(now, max(0.0, control_speed) if follower.started else 0.0)
 					try:
 						send_key(0.0, throttle, brake)
 					except TypeError:
@@ -586,7 +844,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 						except TypeError:
 							send_key(0.0)
 				if now >= next_display:
-					show(t, "Waiting for manual throttle")
+					show(t, "Waiting for QZ power" if live and qz else "Waiting for manual throttle")
 					next_display = now + 0.15
 				continue
 			if control_speed < 0.5:
@@ -599,19 +857,25 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			brake = 0.0
 			if live:
 				throttle, brake, target_speed_mps = live_drive(now, tspeed)
-			trace.append((t, follower.progress, side, tspeed, steer, target_speed_mps))
+			trace.append((t, follower.progress, side, tspeed, steer, target_speed_mps, watts, grade, QZBridge.target_level(grade)))
 			if now >= next_display:
 				target = plan[int(follower.progress)]
 				label = "Ease off" if pose.speed > target + 0.75 else "Manual pace"
+				if live and qz:
+					label = f"Target {target_speed_mps * 2.237:.1f} mph | Actual {tspeed * 2.237:.1f} mph"
+					if ENABLE_RESISTANCE_WRITES and not qz.enabled:
+						label = "Resistance OFF | " + label
+					if limits[int(follower.progress)] < MAX_RIDE_SPEED_MPS:
+						label += f" | Bend {limits[int(follower.progress)] * 2.237:.0f} mph"
+					if braking:
+						label += " | Brake input"
 				line = "On line" if abs(side) <= 0.25 else f"Line {abs(side):.1f} to {'RIGHT' if side > 0 else 'LEFT'}"
 				turn = ""
 				if live and abs(steer) > STICK_DEADBAND:
 					turn = f"   |   Steer {'LEFT' if steer < 0 else 'RIGHT'} {abs(steer):.2f}"
-				show(t, f"{follower.progress:.0f} / {FIRST_SECTION}   |   {line}   |   {label}{turn}")
+				show(t, f"{follower.progress:.0f} / {len(follower.points) - 1}   |   {line}   |   {label}{turn}")
 				next_display = now + 0.15
 			if live:
-				if qz and follower.telemetry:
-					qz.push_grade(follower.telemetry.smoothed_grade_percent)
 				try:
 					send_key(GAMEPAD_X_SIGN * steer, throttle, brake)
 				except TypeError:
@@ -622,15 +886,16 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 		raise StopTrial("Trial expired")
 	except StopTrial as stop:
 		print(stop, flush=True)
-		if past is not None:
-			show(past, "OFF | " + str(stop))
+		if sample_time is not None:
+			show(sample_time, "OFF | " + str(stop))
 		return trace, str(stop)
 
 
 def run_trial(points, pid, directory, live):
-	if pid <= 0 or not directory.is_dir() or len(points) < FIRST_SECTION + 1:
+	if pid <= 0 or not directory.is_dir() or len(points) < 13:
 		raise ValueError("Check game PID, mod directory and route length")
-	focused, held, send, reset = steering_pulse.game_window(pid)
+	persistent = live and bool(getattr(run_trial, "qz_url", None))
+	focused, held, send, reset = steering_pulse.game_window(pid, connect_pad=persistent)
 	def display(t, label):
 		mode = "Steering" if live else "Preview"
 		(directory / "route-status.txt").write_text(f"{t:.4f} {mode} | {label}\n", encoding="ascii")
@@ -639,16 +904,36 @@ def run_trial(points, pid, directory, live):
 		qz = QZBridge(run_trial.qz_url)
 		qz.start()
 
-	try:
-		trace, reason = follow(points, directory / "route-pose.txt", focused, held, send, live, display, qz, getattr(run_trial, "cruise_trigger", CRUISE_TRIGGER))
-	finally:
-		reset()
-	if trace:
-		print("Last progress, peak error, decisions:", trace[-1][1], max(abs(r[2]) for r in trace), len(trace))
-		with (directory / "route-results.txt").open("a", encoding="ascii") as file:
-			file.write(f"Trial live={live} {reason}\n")
-			for row in trace:
-				file.write("%.3f %.2f %.3f %.2f %.3f %.2f\n" % row)
+	checkpoint = None
+	while True:
+		# Keep the same controller and power connection, but require a new
+		# rider toggle after release. Never re-arm on the previous pose file.
+		reason = "Fault"
+		try:
+			trace, reason = follow(points, directory / "route-pose.txt", focused, held, send, live, display, qz, getattr(run_trial, "cruise_trigger", CRUISE_TRIGGER), checkpoint)
+		finally:
+			try:
+				reset()
+			finally:
+				if qz and ENABLE_RESISTANCE_WRITES:
+					qz.end_segment(reason)
+		if trace:
+			checkpoint = trace[-1][1]
+			print("Last progress, peak error, decisions:", trace[-1][1], max(abs(r[2]) for r in trace), len(trace))
+			with (directory / "route-results.txt").open("a", encoding="ascii") as file:
+				file.write(f"Trial live={live} {reason} | t progress side tspeed steer target_speed_mps watts effective_grade_percent target_level\n")
+				for row in trace:
+					file.write("%.3f %.2f %.3f %.2f %.3f %.2f %s %.3f %d\n" % row)
+		if not persistent:
+			return
+		path = directory / "route-pose.txt"
+		while path.exists():
+			try:
+				if path.read_text(encoding="ascii").strip() == "stop":
+					break
+			except PermissionError:
+				pass
+			time.sleep(0.1)
 
 
 if __name__ == "__main__":
@@ -656,16 +941,32 @@ if __name__ == "__main__":
 	parser.add_argument("route", type=Path)
 	parser.add_argument("--speeds", type=float, nargs="+", default=[5, 8, 11])
 	parser.add_argument("--ease", action="store_true", help="Slow simulated pace on bends")
-	parser.add_argument("--first", action="store_true", help="Simulate just the initial steering section")
+	parser.add_argument("--first", action="store_true", help="Limit the route to the first 225 m in any mode")
 	mode = parser.add_mutually_exclusive_group()
 	mode.add_argument("--shadow", type=int, help="Game PID, observe steering decisions only")
-	mode.add_argument("--live", type=int, help="Game PID, allow steering on the first section after rider toggle")
+	mode.add_argument("--live", type=int, help="Game PID, allow steering on the loaded route after rider toggle")
 	parser.add_argument("--mod", type=Path, help="CyberCyclePose directory")
-	parser.add_argument("--qz", help="QZ WebSocket URL for speed/power input and resistance output")
+	parser.add_argument("--qz", help="QZ DirCon or WebSocket telemetry URL")
 	parser.add_argument("--cruise-trigger", type=float, default=CRUISE_TRIGGER,
 		help="Fallback right trigger when QZ is unavailable")
+	parser.add_argument("--qz-unsigned-resistance", action="store_true",
+		help="Allow level 13 only with verified unsigned QZ resistance decoding")
+	parser.add_argument("--enable-resistance", action="store_true", help="Arm S29 resistance on live QZ DirCon")
+	parser.add_argument("--rejoin", action="store_true",
+		help="Locate a stationary bike anywhere on the course on fresh route toggles")
 	args = parser.parse_args()
+	run_trial.rejoin = args.rejoin
+	if args.enable_resistance:
+		if not args.live or not args.qz or urlparse(args.qz).scheme != "dircon" or not urlparse(args.qz).hostname:
+			parser.error("--enable-resistance requires --live and --qz dircon://host:port")
+		ENABLE_RESISTANCE_WRITES = True
+	if args.qz_unsigned_resistance:
+		if not args.enable_resistance:
+			parser.error("--qz-unsigned-resistance requires --enable-resistance")
+		MAX_RESISTANCE_LEVEL = 13
 	points = load_route(args.route)
+	if args.first:
+		points = points[:FIRST_SECTION + 1]
 	if args.live is not None or args.shadow is not None:
 		if not args.mod:
 			parser.error("Supply --mod for an in-game trial")
@@ -673,8 +974,6 @@ if __name__ == "__main__":
 		run_trial.cruise_trigger = clamp(args.cruise_trigger, 0.0, 1.0)
 		run_trial(points, args.live if args.live is not None else args.shadow, args.mod, args.live is not None)
 		sys.exit(0)
-	if args.first:
-		points = points[:FIRST_SECTION + 1]
 	for speed in args.speeds:
 		if not 0.5 <= speed <= 12:
 			parser.error("Choose raw speeds between 0.5 and 12")

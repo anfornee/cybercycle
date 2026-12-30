@@ -1,18 +1,27 @@
 # Roadmap
 
-Phase 1 core controls are complete. [DirCon KICKR telemetry with analog vgamepad steering completed the first steering section at rider speed](../experiments/PHASE1.md). See the [MVP plan](MVP.md) for the next technical gates.
+**Milestone 1 complete by rider sign-off.** Both recent 6th Street finishes were hands-free. The rider accepted the three-ride gate. [Evidence and next loop](../experiments/PHASE1.md#6th-street-sign-off-and-next-loop)
+
+**Milestone 2 is open.** The rider completed the switchbacks descent with corner-speed preview. A moving start rejection disabled resistance before that run. The retry fix passed offline tests. Physical reset, fault handling and rearming still need verification.
+
+**Recommended next test:** Replay the [moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) with a simulated QZ connection. Verify rejection, accepted restart, grade writes and flat reset in order. Then test a stalled feed and dropped acknowledgement. Require a visible warning and explicit rearm after a fault. Follow the [hardware gate](HARDWARE_INTEGRATION.md) before physical checks.
 
 | Phase | Independent work and exit criteria |
 | --- | --- |
-| 1 · Completed milestone | [Continuous VX360 analog steering with spline rail-assist and corner-shortened lookahead holds the first right at full rider speed](../experiments/PHASE1.md). [DirCon `dircon://192.168.0.153:36866` now drives live throttle/coast from Merach S29 telemetry via QZ](../experiments/PHASE1.md). |
-| 1 · [AutoDrive progress](../experiments/PHASE1.md) | Stock motorcycle took two bends. Both pedal inputs on the game controller cancel automation. Independent speed control remains unverified. |
 | 0 · Foundation | Documentation links resolve and reserved directories survive checkout. |
-| 1 · Hands-free feasibility | Capture QZ idle, pedal, coast and disconnect timing, units and power provenance. Independently demonstrate mounted pose, hands-free tracking on one recorded road with synthetic speeds, braking to rest and sender-loss stop. Block live integration on either failure. |
-| 2 · First playable ride | Wire the proposed SI longitudinal model so `P` watts maps to target `v` with rider mass `90.7 kg` (200 lb), rider height `1.78 m` (for `CdA`) and bike mass. Calibrate flats to current benchmarks (`165–170 W @ 18–19 mph`, `190–200 W @ 20–21 mph`) and require climbs to slow and descents to coast/accelerate from spline grade. Use Ghost Mode during repeat route validation, then complete three consecutive hands-free S29 rides. **Milestone 1.** |
-| 3 · Terrain resistance | Add Merach S29 resistance mapping from spline `smoothed_grade_percent` with configurable baseline (`BASE_FLAT_RESISTANCE = 5` on a 1–16 scale), bounded rate-of-change, staleness/disconnect unload to verified low load, and explicit rider arming before writes. Require the hardware safety gate before supervised live trials. **Milestone 2.** |
-| 4 · Ride workflow | Start and stop locally from desktop, compare HUD with saved samples and validate a `.FIT` round trip including a gap. Optional Tudo export failure leaves the ride usable. |
+| 1 · Hands-free feasibility | Rider accepted [6th Street](../experiments/PHASE1.md#6th-street-sign-off-and-next-loop). [Analog steering](NATIVE_STEERING.md) and QZ power drive the motorcycle. Stock AutoDrive remains a research alternative. |
+| 2 · First playable ride | Complete by rider sign-off. QZ watts and grade drive speed. Retain calibration benchmarks of 165-170 W at 18-19 mph and 190-200 W at 20-21 mph. |
+| 3 · Terrain resistance | Live auto-resistance confirmed. Milestone 2 remains open for stale data, disconnect, physical unload, manual override and rearm checks under the [hardware gate](HARDWARE_INTEGRATION.md). |
+| 4 · Ride workflow | Start and stop locally from desktop, compare HUD with saved samples and validate a `.FIT` round trip including a gap. After rider-confirmed save, trigger automatic Tudo export of the `.FIT` file; optional Tudo export failure leaves the ride usable. |
 | 5 · Route library and editing | Expand the proven single path to saved routes with elevation and checkpoints/segments. Verify [ordered checkpoint crossings](ROUTE_BUILDER.md) on bends and stacked roads, and tracking on edited paths with immediate takeover. |
 | 5 · Optional turns | At a reviewed junction, follow the planned branch hands-free by default. Verify an optional rider-selected exit and a missed choice without losing the route. |
 | 6 · Later extensions | Add virtual gearing, custom bike/rider assets and cycling HUD after graph routing and rights gates. Gate custom art separately on rights, mounting, animation and update smoke tests. |
 
-A minimal diagnostic display and stop control belong in the first ride. Full application packaging can wait.
+## Ride evidence and remaining checks
+
+- **Downhill** · [Switchbacks baseline](../experiments/PHASE1.md#switchbacks-01--offline-baseline) and [bend preview](../experiments/PHASE1.md#switchbacks-downhill--brake-and-bend-preview). The [second pass](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) finished. Keep the 30 mph ceiling and 17 mph tight-turn target. Verify manual brake release and takeover separately.
+- **Uphill** · The [first hill comparison](../experiments/PHASE1.md#first-hill-comparison--2026-12-30) reached the descent before a traffic collision. A continuous return up Switchbacks 01 and a full uninterrupted hill loop remain unverified. Reuse the [parked rejoin](../experiments/PHASE1.md#parked-hill-rejoin) with a fresh capture.
+- **Resistance** · Keep level 12 as the ceiling. The rider confirmed 12 then 5. A request for 13 showed only 5. See the [hardware profile](HARDWARE_INTEGRATION.md) and [physical recovery report](HARDWARE_INTEGRATION.md#independent-physical-recovery--2026-12-30).
+- **Route editing** · Preserve the captured path as a baseline. Compare smoothed lane paths offline at switchbacks, crossings and stacked roads before a live trial. See the [reference review](TOUR_DE_NIGHT_CITY_REVIEW.md) for steering and rights constraints.
+
+Private route files and QZ recordings stay local. Keep the helper off between tests.
