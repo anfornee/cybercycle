@@ -20,3 +20,9 @@ coverage/
 .vs/
 .DS_Store
 Thumbs.db
+
+# Private ride history sidecars
+*.receipt
+*.failed
+*.metadata
+*.fit.part

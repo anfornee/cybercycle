@@ -14,7 +14,7 @@
 | 1 · Hands-free feasibility | Rider accepted [6th Street](../experiments/PHASE1.md#6th-street-sign-off-and-next-loop). [Analog steering](NATIVE_STEERING.md) and QZ power drive the motorcycle. Stock AutoDrive remains a research alternative. |
 | 2 · First playable ride | Complete by rider sign-off. QZ watts and grade drive speed. Retain calibration benchmarks of 165-170 W at 18-19 mph and 190-200 W at 20-21 mph. |
 | 3 · Terrain resistance | Live auto-resistance confirmed. Milestone 2 remains open for stale data, disconnect, physical unload, manual override and rearm checks under the [hardware gate](HARDWARE_INTEGRATION.md). |
-| 4 · Ride workflow | Start and stop locally from desktop, compare HUD with saved samples and validate a `.FIT` round trip including a gap. After rider-confirmed save, trigger automatic Tudo export of the `.FIT` file; optional Tudo export failure leaves the ride usable. |
+| 4 · Ride workflow | Start and stop locally from desktop, compare HUD with saved samples and validate a `.FIT` round trip including a gap. Only on explicit upload choice, trigger Tudo export of the `.FIT` file; optional Tudo export failure leaves the ride usable. |
 | 5 · Route library and editing | Expand the proven single path to saved routes with elevation and checkpoints/segments. Verify [ordered checkpoint crossings](ROUTE_BUILDER.md) on bends and stacked roads, and tracking on edited paths with immediate takeover. |
 | 5 · Optional turns | At a reviewed junction, follow the planned branch hands-free by default. Verify an optional rider-selected exit and a missed choice without losing the route. |
 | 6 · Later extensions | Add virtual gearing, custom bike/rider assets and cycling HUD after graph routing and rights gates. Gate custom art separately on rights, mounting, animation and update smoke tests. |
@@ -33,3 +33,17 @@ Private route files and QZ recordings stay local. Keep the helper off between te
 ## Live HUD verification
 
 The rider accepted the layout, full climb with stop and restart, and short retry. The [offline replay](../experiments/PHASE1.md#normalized-power-replay) restored normalized power. Confirm NP after 30 seconds of continuous watts in game. Physical resistance recovery remains open.
+## Ride workflow verification
+
+The paired recorder uploaded the Night City FIT to hosted Tudo. The rider saw
+the ride. Readback confirmed one matching ID, identical bytes and 83 matching
+timestamps and power values. The file had no cadence. See [setup and recovery](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import).
+
+Next verify automatic completion, early finish and offline history in CET.
+Compare live RPM from the HUD with the journal, FIT and signed-in ride. Check
+missing readings separately from actual zeros.
+
+## Night City in Tudo
+
+- Ride display first. Use [one FIT import](RIDE_TELEMETRY.md#night-city-virtual-gps) with a CyberCycle identifier, virtual positions and a dark Night City map. Verify signed-in rendering and tile terms.
+- Later, offer Night City in the Tudo planner. Save a proposed path to the existing CET library for review. Only label it a capture once verified in game. Require known elevation, deck and direction before assisted use. Keep Earth routing separate. Defer planner work and repeat laps until route handling is ready.

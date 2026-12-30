@@ -4,4 +4,78 @@ Proposed session header includes schema version, start UTC, source versions, cal
 
 Keep bike speed, modeled speed, actual game speed, game pose, grade, requested load and observed load distinct. Record pause, dropout, override and stop events. Append locally with recoverable checkpoints. Mark interrupted rides incomplete and test recovery after a truncated final record.
 
-Plan FIT export after checking SDK terms and field semantics. Use modeled distance for virtual rides, disclose the source and omit unavailable measurements. Keep Night City coordinates out of GPS fields. Validate timing, laps, totals and gaps with an independent reader. Verify Tudo import expectations before offering opt-in transfer. Keep local originals on failure.
+Plan FIT export after checking SDK terms and field semantics. Use modeled distance for virtual rides, disclose the source and omit unavailable measurements. Keep geographic and virtual tracks distinct. See the Night City virtual GPS convention below. Validate timing, laps, totals and gaps with an independent reader. Verify Tudo import expectations before offering opt-in transfer. Keep local originals on failure.
+
+## Local FIT pilot
+
+From the repository root install the optional Garmin encoder with python -m pip install garmin-fit-sdk==21.225.0. Review the [Garmin SDK terms](https://developer.garmin.com/fit/overview/) before use. The independent tests also use fitdecode==0.11.0. Install the updated CyberCyclePose while the game is closed. Keep the live HUD observer running as described in [UI setup](UI_UX.md#live-climb-hud).
+
+~~~powershell
+python -B -u experiments/ride_fit.py --pose $modDir --hud $hudDir --route $route
+~~~
+
+Use one recorder and the identical sampled JSON route as the helper. Start it before toggling the ride. Live steering and a fresh HUD row start one-second recording. The recorder observes local files. Its history worker can upload on request. For an early finish, toggle the route off, check the bike load and open CET while parked. Resume before saving to keep the same ride. Completion displays a prompt automatically. Open CET to confirm Save FIT locally or Save & upload to Tudo. After saving, the next ride gets a new journal. Save before switching routes or sessions.
+
+Private journals and FIT files stay in local-data/rides. After interruption, run python -B experiments/ride_fit.py --recover PATH_TO_JSONL with a complete journal. Retain the original on errors. Confirm recovery in History for an interrupted final line. Use a fresh recorder for a different route. Stop the recorder with Ctrl+C when parked.
+
+The FIT represents virtual cycling. Distance uses positive sampled route progress from the first recorded sample, altitude uses route height, speed uses the HUD motorcycle reading. Grade is effective grade. QZ supplies power and RPM. Omit unavailable metrics and physical load. See virtual coordinates below. Gaps over two seconds split timer segments. Local save needs no account. Manual Tudo upload uses the existing signed-in Rides page. Direct transfer uses the paired importer below.
+
+## Night City virtual GPS
+
+Keep a single FIT file. Identify CyberCycle by FILE_ID product_name CyberCycle and SESSION cycling / virtual_activity. Use the captured in-game pose for the recorded path, including any deviation. If the pose is missing or stale, omit that position. Existing coordinate-free journals remain readable. Sharing FIT now shares the virtual route.
+
+Use [Navigator game conversion](https://github.com/ceepu45/nightcitynavigator/blob/main/src/gameinterface.rs) with Web Mercator radius 6378137 m. In radians longitude = x/R and latitude = atan(sinh(y/R)). Multiply by 2^31/pi and round for FIT semicircles. No origin offset or snapping. Older experimental ocean-origin files are incompatible with this projection. Treat positions as virtual when deriving weather, local time or outdoor history.
+
+### Light Tudo integration proposal
+
+Keep the signed-in FIT importer, original and samples. At map-open time, use the existing decode in lib/rides/route.ts to return the route and a map choice together. Check fileIdMesgs productName and sessionMesgs subSport (virtualActivity in JS). Skip generic GPS detection. A plain virtual activity may come from another platform. No extra sidecar, image, map download at import or ride database migration is necessary for this display. A badge in the history list could use one optional summary field later.
+
+Use the existing RideRouteSection, RideRouteMap and MapLibre styles prop for a Night City raster source (256 px XYZ, native zoom 11�19). Preserve route cursor and power chart. Default to a dark style for Night City, with original colors available. Fall back to the tile-free route if offline. Keep attribution visible. Confirm tile service permission and traffic limits before shipping. Third-party tile requests disclose the viewed area. See [Navigator licensing](https://nightcitynavigator.com/copyright).
+
+## Ride History and explicit Tudo import
+
+Install the updated CyberCyclePose while the game is closed. Run the recorder
+command above from the CyberCycle root. It includes the background history
+worker. For browsing alone stop the recorder and run
+`python -B experiments/ride_fit.py --history --pose $modDir`. Use one bridge.
+The standalone command needs only the CET mod directory. No route, controller,
+helper, HUD, bike or account is required to browse. Open CET while parked.
+Choose a row in Ride History to see its location and details. Allow up to eight
+seconds for list refresh. Existing standalone FIT details populate on selection.
+
+Completion prompts automatically. For a partial ride toggle off, park and open
+CET. Save FIT locally ends the journal and verifies the FIT. Save & upload to Tudo
+adds one explicit transfer of those bytes. Export FIT and Upload to Tudo in
+history use the same worker. Upload failure leaves the journal and FIT intact.
+Retry from history after a restart. Receipts beside FIT files retain ride URLs.
+Keep the private folder and receipt together. Re-uploading identical bytes to the
+same user returns the same direct import. Manual uploads use separate IDs.
+
+Pair using Tudo docs/rides.md. Put the single token line in
+`$HOME/.cybercycle/import.key` outside CET and the repo (ASCII, private user
+permissions). Set `$env:TUDO_URL` to your Tudo HTTPS origin in the bridge shell.
+For an isolated development server use http://127.0.0.1:3000. No redirects.
+Revoke on the server and remove the local key to disconnect.
+
+Older files in local-data and exports are local evidence. Each dated snapshot
+can repeat earlier trials. Only the final trial or final pose block is recovered.
+For relative clocks the estimate uses original last-write time minus elapsed
+span, checked against the dated launch name when available. Helper ticks are
+relative to the first reading. Check file time before confirming reconstruction.
+File copying, delayed flushing and game pauses can shift the estimate.
+Select one source for a session. Route results retain progress and available
+watts, helper journals retain recorded sensors, pose files retain measured
+virtual positions. Separate recordings may overlap and have different clocks.
+Recovery keeps the last observation per rounded second and omits missing
+channels. Sparse or ambiguous recordings can remain summary only. No automatic
+reconstruction or upload. Keep FIT, sidecars and raw recordings private.
+
+## Hosted verification
+
+The deployed endpoint rejected an anonymous request and accepted the paired
+credential. Explicit Night City upload returned one ride with 83 samples and
+an identical original. Every timestamp and power value matched. All 83 records
+lacked cadence at source. A missing value on both sides verifies omission only.
+For the next ride count actual RPM readings before comparing values.
+Pairing persists across Google CLI sign-outs. Start the recorder in a fresh
+terminal after setting TUDO_URL at user scope.
