@@ -44,3 +44,14 @@ The observer replaces ride.txt with 18 space-separated fields. The HUD accepts l
 | UP FT | Positive elevation changes along the sampled route since joining |
 
 A stationary zero counts during an active climb. Missing power or an explicit stop breaks the rolling window. For position gaps under 0.55 s only workout accounting retains the previous position while fresh power continues. See the [replay](../experiments/PHASE1.md#normalized-power-replay).
+
+## Parked Ride History
+Open CET while parked to browse newest first, including with only the Python
+history bridge running. Select a row to inspect the file and missing readings.
+Read the estimated timestamp and confirm before reconstructing older rides.
+Only an upload button starts transfer. The result shows the local file and
+Tudo URL or a retry action. See RIDE_TELEMETRY.md for setup.
+
+### HUD telemetry gaps
+
+The CET HUD retains speed, route position and grade for up to 450 ms during short status gaps. Power, RPM and resistance state always follow the latest feed. A route or resistance state change clears the display cache.

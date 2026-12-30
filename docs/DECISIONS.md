@@ -183,3 +183,11 @@ Retain the completed Switchbacks 01 reference for comparisons. Keep the gentle c
 Keep the removable CET overlay separate from control. A read-only QZ observer supplies watts and cadence. Log-derived resistance status cannot confirm physical load.
 
 Count real zero watts through a stop. Preserve fresh power during position gaps shorter than 0.55 s for workout accounting. Break the rolling window on missing power or explicit stop. Leave TSS blank pending rider FTP.
+
+## Ride history and explicit upload
+
+Use a separate Python history worker. Explicit upload uses exact FIT bytes and an owner-scoped server content ID. Require confirmation for estimated file times and interrupted journals.
+
+### HUD telemetry gaps
+
+Keep the short route display hold in CET only. Recording and control consumers continue reading raw telemetry.

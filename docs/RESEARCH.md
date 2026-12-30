@@ -196,3 +196,11 @@ Before distribution review current publisher game and fan-content terms, each de
 ## Climb HUD evidence
 
 The read-only DirCon observer received cadence alongside the waiting helper. See the [ride tests](../experiments/PHASE1.md#live-climb-hud) and [position gap replay](../experiments/PHASE1.md#normalized-power-replay). For calorie estimation see [TrainerRoad on calories and power](https://support.trainerroad.com/hc/trainerroad-support/articles/115005942826-calories-and-power).
+
+## Archived ride timestamps
+
+Offline evidence: compare LastWriteTime minus final elapsed for paired private route results and poses. Both resolve to the same local start second on the latest archived switchbacks run. Creation time reflects a later copy.
+
+### HUD telemetry gaps
+
+Reproduce the flicker offline by following a valid ride.txt row with changing sequence numbers, unavailable speed and distance, and fresh watts. The mirror gates progress on the game status while QZ stays independent. The exact cause of each live gap is unconfirmed.
