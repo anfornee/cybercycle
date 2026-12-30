@@ -183,3 +183,21 @@ Retain the completed Switchbacks 01 reference for comparisons. Keep the gentle c
 Keep the removable CET overlay separate from control. A read-only QZ observer supplies watts and cadence. Log-derived resistance status cannot confirm physical load.
 
 Count real zero watts through a stop. Preserve fresh power during position gaps shorter than 0.55 s for workout accounting. Break the rolling window on missing power or explicit stop. Leave TSS blank pending rider FTP.
+
+## Virtual ride recording
+
+Use captured virtual positions when available and route-derived ascent and distance. Keep FIT processing outside the motion controller. Require explicit rider confirmation for Tudo delivery.
+
+## 2026-12-30 · Route library UI bridge
+
+Use a file-based UI request bridge between CET Lua and the running route helper for route-library actions. Keep conversions and route validation in Python so saved routes match the existing helper format checks. Save generated captures/routes in `exports/` and allow route switching for the next steering toggle without restarting the helper.
+
+Apply the gentle route smoother automatically during route save. For captures that nearly close a loop, attempt closure only when V1 spacing/grade constraints remain valid. Gate repeated laps behind an explicit rider toggle in the route panel.
+
+## Ride history and explicit upload
+
+Use a separate Python history worker. Explicit upload uses exact FIT bytes and an owner-scoped server content ID. Require confirmation for estimated file times and interrupted journals.
+
+### HUD telemetry gaps
+
+Keep the short route display hold in CET only. Recording and control consumers continue reading raw telemetry.

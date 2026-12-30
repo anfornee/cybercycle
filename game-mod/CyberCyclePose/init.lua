@@ -95,6 +95,78 @@ local discoveryRows = 0
 local actionErrors = 0
 local lastPin
 local nextPinCheck = 0
+local routeUi = {
+	captureName = "capture-" .. os.date("%Y%m%d-%H%M%S"),
+	routeName = "route-" .. os.date("%Y%m%d-%H%M%S"),
+	loadName = "",
+	status = "",
+	laps = false,
+	lapCount = 1,
+	routes = {},
+	routeIndex = 1,
+}
+
+local function queueRouteRequest(command, name)
+	local trimmed = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if trimmed == "" and command ~= "lap_mode" then
+		feedback("Enter a name")
+		return
+	end
+	if routeTrial and command == "load_route" then
+		feedback("Pause route before loading")
+		return
+	end
+	local file, reason = io.open("ui-request.txt", "w")
+	if not file then
+		feedback("Route UI unavailable")
+		print("CCPose route request failed: " .. tostring(reason))
+		return
+	end
+	local written, writeError = file:write(command .. " " .. trimmed .. "\n")
+	local closed, closeError = file:close()
+	if not written or not closed then
+		feedback("Route UI unavailable")
+		print("CCPose route request failed: " .. tostring(writeError or closeError))
+		return
+	end
+	routeUi.status = "Requested: " .. command .. " " .. trimmed
+	feedback("Route request sent")
+end
+
+local function safeInputText(label, value)
+	local ok, first, second = pcall(ImGui.InputText, label, value, 80)
+	if not ok then ok, first, second = pcall(ImGui.InputText, label, value) end
+	if ok then
+		if type(first) == "boolean" then
+			if type(second) == "string" then return first, second end
+			return false, value
+		end
+		if type(first) == "string" then return first ~= value, first end
+		if type(second) == "string" then return second ~= value, second end
+		return false, value
+	end
+	print("CCPose route panel input error: " .. tostring(first))
+	return false, value
+end
+
+local function refreshRouteList()
+	local file = io.open("ui-routes.txt", "r")
+	if not file then return end
+	local rows = {}
+	for line in file:lines() do
+		local name = (line or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if name ~= "" then table.insert(rows, name) end
+	end
+	file:close()
+	routeUi.routes = rows
+	if #rows == 0 then
+		routeUi.routeIndex = 1
+		return
+	end
+	if routeUi.routeIndex < 1 then routeUi.routeIndex = 1 end
+	if routeUi.routeIndex > #rows then routeUi.routeIndex = #rows end
+	if routeUi.loadName == "" then routeUi.loadName = rows[routeUi.routeIndex] end
+end
 
 local function readPin()
 	local system = Game.GetMappinSystem()
@@ -644,13 +716,56 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 	inspectionPending = true
 end)
 
+local rideOverlay = false
+local finishRow, finishPoll = nil, 0
+local routeStatusPoll = 0
+local routeListPoll = 0
+local lapModePoll = 0
+local lapCountPoll = 0
 registerForEvent("onOverlayOpen", function()
+	rideOverlay = true
 	endRoute("Overlay opened")
 	if window then window.cancel = "Overlay opened" end
 	if recovery then recovery.cancel = "Overlay opened" end
 end)
 
 registerForEvent("onUpdate", function(dt)
+	finishPoll = finishPoll + dt
+	routeStatusPoll = routeStatusPoll + dt
+	routeListPoll = routeListPoll + dt
+	lapModePoll = lapModePoll + dt
+	lapCountPoll = lapCountPoll + dt
+	if finishPoll >= 0.25 then
+		finishPoll = 0
+		local file = io.open("finish.txt", "r")
+		finishRow = nil
+		if file then
+			finishRow = file:read("*l")
+			file:close()
+		end
+	end
+	if routeStatusPoll >= 0.25 then
+		routeStatusPoll = 0
+		local status = io.open("ui-status.txt", "r")
+		if status then
+			routeUi.status = status:read("*l") or routeUi.status
+			status:close()
+		end
+	end
+	if routeListPoll >= 1.0 then
+		routeListPoll = 0
+		refreshRouteList()
+	end
+	if lapModePoll >= 0.5 then
+		lapModePoll = 0
+		local file = io.open("ui-lap-mode.txt", "r")
+		if file then
+			local mode = (file:read("*l") or ""):lower()
+			file:close()
+			routeUi.laps = mode == "on"
+		end
+	end
+
 	if not recording then return end
 	elapsed = elapsed + dt
 	if routeTrial then
@@ -733,4 +848,163 @@ registerForEvent("onUpdate", function(dt)
 	spdlog.info(line)
 	table.insert(samples, line)
 	if not ok or elapsed >= 35 * 60 then stopCapture() end
+	if lapCountPoll >= 0.25 then
+		lapCountPoll = 0
+		local file = io.open("ui-lap-count.txt", "r")
+		if file then
+			local value = tonumber(file:read("*l") or "")
+			file:close()
+			if value and value >= 1 then routeUi.lapCount = math.floor(value) end
+		end
+	end
+end)
+
+-- The route helper remains responsible for releasing inputs and load.
+-- This panel sends only a save request, scoped to one parked ride.
+registerForEvent("onOverlayClose", function() rideOverlay = false end)
+
+local selectedRide, historyResult, confirmRide, previousResult
+local function rideRequest(path, key, label, action)
+	if key and ImGui.Button(label) then
+		local file = io.open(path, "w")
+		if file then
+			file:write(key .. " " .. action .. (path == "save-fit.txt" and "" or "!") .. "\n")
+			file:close()
+			if path == "history-job.txt" then
+				local old = io.open("history-result.txt", "r")
+				previousResult = old and old:read("*l")
+				if old then old:close() end
+			end
+			historyResult = action == "upload" and "Saving before upload..." or "Reading local ride..."
+			return true
+		end
+		historyResult = "Cannot write local request"
+	end
+end
+
+local function drawHistory()
+	local visible = ImGui.Begin("Ride History", ImGuiWindowFlags.AlwaysAutoResize)
+	if visible then
+		local list = io.open("history.txt", "r")
+		if not list then
+			ImGui.Text("Start the ride history bridge")
+		elseif selectedRide then
+			list:close()
+			if ImGui.Button("Back to rides") then
+				selectedRide = nil
+				return ImGui.End()
+			end
+			ImGui.TextWrapped(selectedRide.label)
+			local result = io.open("history-result.txt", "r")
+			if result then
+				local row = result:read("*l") or ""
+				result:close()
+				if row ~= previousResult then
+					previousResult = nil
+					historyResult = row:match("^" .. selectedRide.key .. " (.+)$") or historyResult
+				end
+			end
+			ImGui.TextWrapped(historyResult or "")
+			local label = selectedRide.label
+			if not label:find("summary only") then
+				if (label:find("interrupted") or label:find("reconstructed")) and label:find("journal") and not confirmRide then
+					if historyResult and historyResult:find(" | ") and not historyResult:find("ambiguous") and not historyResult:find("Could not read") then
+						if ImGui.Button("Confirm recovery from recorded samples") then confirmRide = true end
+					end
+				else
+					rideRequest("history-job.txt", selectedRide.key, "Export FIT", "local")
+					if not label:find("uploaded") then
+						local retry = historyResult and historyResult:find("retry")
+						rideRequest("history-job.txt", selectedRide.key, retry and "Retry upload" or "Upload to Tudo", "upload")
+					end
+				end
+			end
+		else
+			ImGui.BeginChild("Local rides", 760, 300, false, ImGuiWindowFlags.HorizontalScrollbar)
+			for line in list:lines() do
+				local key, label = line:match("^(%x+) (.+)$")
+				if key and ImGui.Button(label .. "##" .. key) then
+					selectedRide = {key = key, label = label}
+					confirmRide = false
+					previousResult = nil
+					local file = io.open("history-job.txt", "w")
+					if file then
+						file:write(key .. " view!\n")
+						file:close()
+					end
+					historyResult = "Reading..."
+				end
+			end
+			list:close()
+			ImGui.EndChild()
+		end
+	end
+	ImGui.End()
+end
+
+registerForEvent("onDraw", function()
+	local width, height = GetDisplayResolution()
+	if not routeTrial and finishRow then
+		local state, key, title = finishRow:match("^(%a+) ([%w%-]+) (.+)$")
+		if key and (rideOverlay or title:find("^Route complete")) then
+			ImGui.SetNextWindowPos(width / 2, height * 0.72, ImGuiCond.Always, 0.5, 0)
+			local visible = ImGui.Begin("CyberCycle  /  Ride", ImGuiWindowFlags.AlwaysAutoResize + ImGuiWindowFlags.NoSavedSettings + ImGuiWindowFlags.NoCollapse)
+			if visible then
+				ImGui.TextWrapped(title)
+				if state == "result" and rideOverlay and title:find("retry") then
+					rideRequest("finish-job.txt", key, "Retry upload", "upload")
+				end
+				if state == "result" and title:find("Export failed") then
+					rideRequest("finish-job.txt", key, "Retry export", "local")
+				end
+				if state == "ready" then
+					if rideOverlay then
+						rideRequest("save-fit.txt", key, "Save FIT locally", "local")
+						rideRequest("save-fit.txt", key, "Save & upload to Tudo", "upload")
+					else
+						ImGui.Text("Open CET to save your FIT file")
+					end
+				end
+			end
+			ImGui.End()
+		end
+	end
+	if not rideOverlay then return end
+	if not routeTrial then drawHistory() end
+	ImGui.SetNextWindowPos(width * 0.05, height * 0.08, ImGuiCond.Always, 0, 0)
+	local visible = ImGui.Begin("CyberCycle  /  Route library", ImGuiWindowFlags.AlwaysAutoResize + ImGuiWindowFlags.NoSavedSettings + ImGuiWindowFlags.NoCollapse)
+	if visible then
+		ImGui.Text("Helper saves to exports/")
+		ImGui.Text("Lap " .. tostring(routeUi.lapCount))
+		if ImGui.Button(routeUi.laps and "Infinite laps: ON" or "Infinite laps: OFF") then
+			queueRouteRequest("lap_mode", routeUi.laps and "off" or "on")
+		end
+		if ImGui.Button("Refresh route list") then refreshRouteList() end
+		if #routeUi.routes > 0 then
+			ImGui.SameLine()
+			if ImGui.Button("<") then
+				routeUi.routeIndex = math.max(1, routeUi.routeIndex - 1)
+				routeUi.loadName = routeUi.routes[routeUi.routeIndex]
+			end
+			ImGui.SameLine()
+			if ImGui.Button(">") then
+				routeUi.routeIndex = math.min(#routeUi.routes, routeUi.routeIndex + 1)
+				routeUi.loadName = routeUi.routes[routeUi.routeIndex]
+			end
+			ImGui.SameLine()
+			ImGui.Text(routeUi.routes[routeUi.routeIndex])
+		end
+		local edited
+		edited, routeUi.captureName = safeInputText("Capture name", routeUi.captureName)
+		if ImGui.Button("Save capture") then queueRouteRequest("save_capture", routeUi.captureName) end
+		edited, routeUi.routeName = safeInputText("Route name", routeUi.routeName)
+		if ImGui.Button("Save route from latest capture") then queueRouteRequest("save_route", routeUi.routeName) end
+		edited, routeUi.loadName = safeInputText("Route to load", routeUi.loadName)
+		if ImGui.Button("Load route") then queueRouteRequest("load_route", routeUi.loadName) end
+		if routeUi.status and routeUi.status ~= "" then
+			ImGui.Separator()
+			ImGui.Text(routeUi.status)
+		end
+	end
+	ImGui.End()
 end)

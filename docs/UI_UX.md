@@ -44,3 +44,32 @@ The observer replaces ride.txt with 18 space-separated fields. The HUD accepts l
 | UP FT | Positive elevation changes along the sampled route since joining |
 
 A stationary zero counts during an active climb. Missing power or an explicit stop breaks the rolling window. For position gaps under 0.55 s only workout accounting retains the previous position while fresh power continues. See the [replay](../experiments/PHASE1.md#normalized-power-replay).
+After route completion show the [local FIT prompt](RIDE_TELEMETRY.md#local-fit-pilot) automatically. For a partial ride pause the route before opening CET. End ride and save FIT confirms local export. Keep the private journal for retry.
+
+## Route library panel (CET overlay)
+
+With the CET overlay open, **CyberCyclePose** now shows a `CyberCycle / Route library` panel. It sends helper requests through `ui-request.txt` and reads helper status from `ui-status.txt`.
+
+- **Save capture** copies the current `captures.txt` to `exports/<name>.txt`.
+- **Save route from latest capture** converts the latest valid capture segment to `exports/<name>.json` using the existing distance-sampled V1 format.
+- Route save now applies the gentle smoothing pass before export.
+- If the route finish is within 6 m of the start, save attempts loop closure so the final point matches the start while preserving V1 spacing checks.
+- **Load route** loads a named route for the next toggle without restarting the helper.
+
+Use **Infinite laps: ON/OFF** in the panel to keep repeating a closed loop route until the rider stops. The panel shows the current lap count from the helper.
+
+Loop mode is currently experimental. If end-of-lap reference loss appears, switch loop mode off and use single-lap rides.
+
+Names accept letters, numbers, `_` and `-`. Keep the helper running for these actions.
+
+## Parked Ride History
+Open CET while parked to browse newest first, including with only the Python
+history bridge running. Select a row to inspect the file and missing readings.
+Read the estimated timestamp and confirm before reconstructing older rides.
+Only an upload button starts transfer. The result shows the local file and
+Tudo URL or a retry action. See RIDE_TELEMETRY.md for setup.
+
+
+### HUD telemetry gaps
+
+The CET HUD retains speed, route position and grade for up to 450 ms during short status gaps. Power, RPM and resistance state always follow the latest feed. A route or resistance state change clears the display cache.

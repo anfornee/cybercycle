@@ -6,6 +6,8 @@ from pathlib import Path
 import argparse
 import json
 import math
+import re
+import shutil
 import socket
 import struct
 import threading
@@ -83,6 +85,7 @@ SPEED_CTRL_THROTTLE_BASE = 0.15
 SPEED_CTRL_THROTTLE_KP = 0.12
 CORNER_BRAKE_GAIN = 0.20
 CORNER_BRAKE_MAX = 0.35
+LOOP_CLOSE_METERS = 6.0
 
 DIRCON_BIKE_UUID = bytes.fromhex("00002ad200001000800000805f9b34fb")
 
@@ -336,6 +339,263 @@ def load_route(file):
 	return points
 
 
+def _capture_points(log_text):
+	points = []
+	previous = -1
+	for raw in log_text.splitlines():
+		line = raw.strip()
+		if not line:
+			continue
+		fields = line.split()
+		if len(fields) < 3:
+			raise ValueError("Invalid capture row")
+		if fields[0] != "CCPose":
+			raise ValueError("Invalid capture label")
+		stamp = float(fields[1])
+		if not math.isfinite(stamp):
+			raise ValueError("Invalid capture time")
+		if stamp <= previous:
+			points.clear()
+		previous = stamp
+		if fields[2] in ("unmounted", "no-player"):
+			continue
+		if len(fields) < 8:
+			raise ValueError(f"Invalid mounted pose at {stamp}")
+		values = [float(value) for value in fields[2:8]]
+		if not all(math.isfinite(value) for value in values):
+			raise ValueError(f"Invalid mounted pose at {stamp}")
+		x, y, z, fx, fy, _ = values
+		if math.hypot(fx, fy) < 0.1:
+			raise ValueError(f"Invalid mounted pose at {stamp}")
+		last = points[-1] if points else None
+		step = math.hypot(x - last["x"], y - last["y"]) if last else 0
+		if last and (stamp - last["t"] > 0.5 or step > 10):
+			raise ValueError(f"Trace gap at {stamp}")
+		points.append({"t": stamp, "x": x, "y": y, "z": z,
+			"distance": (last["distance"] if last else 0) + step})
+	return points
+
+
+def _distance_path(points):
+	length = points[-1]["distance"] if points else 0
+	if length < 12:
+		raise ValueError("Need at least 12 units of travel")
+	path = []
+	index = 1
+	for sample in range(math.floor(length) + 1):
+		while index < len(points) - 1 and (points[index]["distance"] < sample
+				or points[index]["distance"] == points[index - 1]["distance"]):
+			index += 1
+		a, b = points[index - 1], points[index]
+		if b["distance"] == a["distance"]:
+			break
+		fraction = (sample - a["distance"]) / (b["distance"] - a["distance"])
+		path.append([a[axis] + fraction * (b[axis] - a[axis]) for axis in ("x", "y", "z")])
+
+	smoothed = []
+	for i, point in enumerate(path):
+		if i < 2 or i + 2 >= len(path):
+			smoothed.append(point)
+			continue
+		smoothed.append([
+			(path[i-2][k] + 2 * path[i-1][k] + 3 * point[k] + 2 * path[i+1][k] + path[i+2][k]) / 9
+			for k in range(3)
+		])
+	return smoothed
+
+
+def _resample_path(points):
+	distances = [0.0]
+	for i in range(1, len(points)):
+		distances.append(distances[-1] + math.dist(points[i-1][:2], points[i][:2]))
+	total = distances[-1]
+	if total < 12:
+		raise ValueError("Need at least 12 units of travel")
+	count = max(12, int(math.ceil(total / 1.01)))
+	step = total / count
+	path = []
+	index = 1
+	for sample in range(count + 1):
+		target = min(total, sample * step)
+		while index < len(distances) - 1 and distances[index] < target:
+			index += 1
+		a_i = max(0, index - 1)
+		a, b = points[a_i], points[index]
+		base, end = distances[a_i], distances[index]
+		if end == base:
+			path.append(a[:])
+			continue
+		fraction = (target - base) / (end - base)
+		path.append([a[k] + fraction * (b[k] - a[k]) for k in range(3)])
+	return path
+
+
+def route_from_capture_log(log_text):
+	path = _distance_path(_capture_points(log_text))
+	for _ in range(100):
+		updated = path[:]
+		for i in range(2, len(path) - 2):
+			a, b, c, d, e = path[i-2:i+3]
+			x, y, z = path[i]
+			dx = c[0] - x + (4 * (b[0] + d[0]) - (a[0] + e[0]) - 6 * c[0]) / 9
+			dy = c[1] - y + (4 * (b[1] + d[1]) - (a[1] + e[1]) - 6 * c[1]) / 9
+			scale = 0.10 / max(0.10, math.hypot(dx, dy))
+			updated[i] = [x + dx * scale, y + dy * scale, z]
+		path = updated
+	gap = math.dist(path[0][:2], path[-1][:2])
+	closed = False
+	if gap <= LOOP_CLOSE_METERS:
+		dx = path[0][0] - path[-1][0]
+		dy = path[0][1] - path[-1][1]
+		dz = path[0][2] - path[-1][2]
+		candidate = [point[:] for point in path]
+		for i in range(1, len(path)):
+			fraction = i / (len(path) - 1)
+			candidate[i][0] += dx * fraction
+			candidate[i][1] += dy * fraction
+			candidate[i][2] += dz * fraction
+		candidate[-1] = candidate[0][:]
+		candidate = _resample_path(candidate)
+		if all(0.75 <= math.dist(candidate[i][:2], candidate[i-1][:2]) <= 1.01
+				and abs(candidate[i][2] - candidate[i-1][2]) < 0.6
+				for i in range(1, len(candidate))):
+			path = candidate
+			closed = True
+	return {"version": 1, "path": path,
+		"loop": {"closed": closed, "gap_m": round(gap, 3)}}
+
+
+def _safe_name(name):
+	trimmed = name.strip()
+	if not trimmed:
+		raise ValueError("Missing name")
+	if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}(?:\.[A-Za-z0-9_-]{1,10})?", trimmed):
+		raise ValueError("Name must use letters, numbers, _ or -")
+	return trimmed
+
+
+def _write_ui_status(directory, status, message):
+	text = f"{status} {message}\n"
+	(directory / "ui-status.txt").write_text(text, encoding="ascii", errors="replace")
+
+
+def _resolve_load_path(name, route_path):
+	candidates = []
+	provided = Path(name)
+	if provided.is_absolute():
+		candidates.append(provided)
+	else:
+		if route_path:
+			candidates.append(route_path.parent / provided)
+		candidates.append(Path("exports") / provided)
+		candidates.append(Path("local-data") / provided)
+	candidates.append(provided)
+	if provided.suffix.lower() != ".json":
+		extra = []
+		for candidate in candidates:
+			extra.append(candidate.with_suffix(".json"))
+		candidates.extend(extra)
+	seen = set()
+	for candidate in candidates:
+		key = str(candidate)
+		if key in seen:
+			continue
+		seen.add(key)
+		if candidate.exists():
+			return candidate
+	raise FileNotFoundError("Route not found")
+
+
+def _list_routes(route_path):
+	directories = [Path("exports"), Path("local-data")]
+	if route_path:
+		directories.insert(0, route_path.parent)
+	seen, names = set(), []
+	for folder in directories:
+		if not folder.exists() or not folder.is_dir():
+			continue
+		for file in sorted(folder.glob("*.json"), key=lambda path: path.name.lower()):
+			if file.name in seen:
+				continue
+			try:
+				load_route(file)
+			except Exception:
+				continue
+			seen.add(file.name)
+			names.append(file.name)
+	return names
+
+
+def _write_route_list(directory, route_path):
+	rows = _list_routes(route_path)
+	(directory / "ui-routes.txt").write_text("\n".join(rows) + ("\n" if rows else ""), encoding="ascii", errors="replace")
+
+
+def process_ui_request(directory, route_path, points):
+	request = directory / "ui-request.txt"
+	if not request.exists():
+		try:
+			_write_route_list(directory, route_path)
+		except OSError as error:
+			print("UI route list write failed:", error, flush=True)
+		return route_path, points
+	try:
+		row = request.read_text(encoding="ascii", errors="replace").strip()
+	except OSError as error:
+		print("UI request read failed:", error, flush=True)
+		return route_path, points
+	finally:
+		request.unlink(missing_ok=True)
+	if not row:
+		_write_ui_status(directory, "error", "Empty request")
+		return route_path, points
+	command, _, payload = row.partition(" ")
+	try:
+		if command == "lap_mode":
+			mode = payload.strip().lower()
+			if mode not in ("on", "off"):
+				raise ValueError("lap_mode must be on or off")
+			run_trial.loop_forever = mode == "on"
+			(directory / "ui-lap-mode.txt").write_text(mode + "\n", encoding="ascii")
+			_write_ui_status(directory, "ok", f"Infinite laps {mode}")
+			return route_path, points
+		name = _safe_name(payload)
+		if command == "save_capture":
+			source = directory / "captures.txt"
+			if not source.exists():
+				raise FileNotFoundError("captures.txt not found")
+			dest = Path("exports") / (Path(name).stem + ".txt")
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			if dest.exists():
+				raise FileExistsError(f"{dest.name} already exists")
+			shutil.copy2(source, dest)
+			_write_ui_status(directory, "ok", f"Saved capture {dest.name}")
+		elif command == "save_route":
+			source = directory / "captures.txt"
+			if not source.exists():
+				raise FileNotFoundError("captures.txt not found")
+			dest = Path("exports") / (Path(name).stem + ".json")
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			if dest.exists():
+				raise FileExistsError(f"{dest.name} already exists")
+			data = route_from_capture_log(source.read_text(encoding="utf8"))
+			dest.write_text(json.dumps(data) + "\n", encoding="utf8")
+			_write_ui_status(directory, "ok", f"Saved route {dest.name}")
+		elif command == "load_route":
+			target = _resolve_load_path(name, route_path)
+			loaded = load_route(target)
+			_write_ui_status(directory, "ok", f"Loaded route {target.name}")
+			_write_route_list(directory, target)
+			print("UI route loaded:", target, flush=True)
+			return target, loaded
+		else:
+			raise ValueError("Unknown request")
+	except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+		_write_ui_status(directory, "error", str(error))
+		print("UI request failed:", error, flush=True)
+	return route_path, points
+
+
 def at(points, distance):
 	i = min(int(distance), len(points) - 2)
 	return tuple(a + (distance - i) * (b - a) for a, b in zip(points[i], points[i + 1]))
@@ -354,14 +614,16 @@ class Follower:
 		self.prev_effective_error = 0
 		self.current_stick = 0
 		self.telemetry = None
+		self.loop_mode = False
 
-	def rejoin(self, pose):
+	def rejoin(self, pose, *, allow_ambiguous=False, relaxed=False):
 		if self.started:
 			raise StopTrial("Cannot rejoin an active ride")
 		try:
 			if abs(pose.speed) >= 0.1:
 				raise StopTrial("Park before rejoining")
-			self.progress = self.project(pose, search_route=True)[1]
+			self.progress = self.project(pose, search_route=True,
+				allow_ambiguous=allow_ambiguous, relaxed_rejoin=relaxed)[1]
 		except StopTrial as rejection:
 			raise StopTrial("Parked alignment | " + str(rejection)) from rejection
 		self.rejoined = True
@@ -375,7 +637,7 @@ class Follower:
 		h2 = math.atan2(self.points[i2][1] - self.points[i0][1], self.points[i2][0] - self.points[i0][0])
 		return math.remainder(h2 - h1, math.tau)
 
-	def project(self, pose, *, search_route=False):
+	def project(self, pose, *, search_route=False, allow_ambiguous=False, relaxed_rejoin=False):
 		if not all(math.isfinite(v) for v in vars(pose).values()):
 			raise StopTrial("Speed outside trial range")
 		fx, fy = math.cos(pose.yaw), math.sin(pose.yaw)
@@ -406,12 +668,15 @@ class Follower:
 			if search_route:
 				if error <= GUIDANCE_RADIUS and (nearest is None or error < nearest[0]):
 					nearest = error, cx, cy, tx, ty
-				if error > REJOIN_RADIUS or dot < REJOIN_ALIGNMENT:
+				rejoin_radius = GUIDANCE_RADIUS if relaxed_rejoin else REJOIN_RADIUS
+				rejoin_alignment = -1.0 if relaxed_rejoin else REJOIN_ALIGNMENT
+				if error > rejoin_radius or dot < rejoin_alignment:
 					continue
 				if match is None:
 					match = i + fraction
 				elif i + fraction - match > 4:
-					raise StopTrial("Ambiguous rejoin, move away from crossing")
+					if not allow_ambiguous:
+						raise StopTrial("Ambiguous rejoin, move away from crossing")
 			if best is None or error < best[0]:
 				best = error, i + fraction, (dy * ux - dx * uy) / length, dot, tx, ty, cx, cy
 		if search_route and best is None:
@@ -433,9 +698,14 @@ class Follower:
 		# During a fast turn, project onto the nearest segment even if yaw lags.
 		# Keep the steering target tight and bound the time spent outside normal limits.
 		margin = clamp((pose.speed - 8) / 6, 0.0, 1.0) if self.started else 0.0
-		if best is None or best[0] > 2 + margin:
+		final_window = (self.loop_mode and self.started and
+			best is not None and best[1] >= len(self.points) - 24)
+		max_error = 2.4 if final_window else (2 + margin)
+		if best is None or best[0] > max_error:
 			raise StopTrial("Lost reference line")
 		min_alignment = 0.94 - 0.20 * margin
+		if final_window:
+			min_alignment = min(min_alignment, math.cos(math.radians(40)))
 		if self.started and best[3] < min_alignment and pose.speed <= 8:
 			# Allow heading lag only toward a sharp bend, never on a straight or wrong-way exit.
 			turn = self.bend(best[1])
@@ -445,10 +715,13 @@ class Follower:
 		if best[3] < min_alignment:
 			raise StopTrial("Lost reference line")
 		error, progress, side, alignment, route_tx, route_ty, _, _ = best
-		if abs(side) > HARD_SIDE + margin:
+		side_limit = HARD_SIDE + margin + (0.35 if final_window else 0.0)
+		if abs(side) > side_limit:
 			raise StopTrial("Outside route guardrail")
 		if not self.started and (search_route or self.rejoined):
-			if error > REJOIN_RADIUS or alignment < REJOIN_ALIGNMENT:
+			rejoin_radius = GUIDANCE_RADIUS if relaxed_rejoin else REJOIN_RADIUS
+			rejoin_alignment = -1.0 if relaxed_rejoin else REJOIN_ALIGNMENT
+			if error > rejoin_radius or alignment < rejoin_alignment:
 				raise StopTrial("Recheck parked alignment")
 		elif not self.started and (error > 1.5 or alignment < 0.99):
 			raise StopTrial("Start nearer the first point and face along the route")
@@ -460,10 +733,15 @@ class Follower:
 		if pose.speed < 0.5:
 			raise StopTrial("Speed outside trial range")
 		error, progress, side, alignment, route_tx, route_ty, _, _ = self.project(pose)
-		if error > 2 or abs(side) > HARD_SIDE or alignment < 0.94:
+		final_window = self.loop_mode and progress >= len(self.points) - 24
+		error_limit = 2.35 if final_window else 2
+		side_limit = HARD_SIDE + (0.35 if final_window else 0.0)
+		align_limit = math.cos(math.radians(40)) if final_window else 0.94
+		recovery_timeout = 1.3 if final_window else 0.8
+		if error > error_limit or abs(side) > side_limit or alignment < align_limit:
 			if self.recovery_since is None:
 				self.recovery_since = now
-			elif now - self.recovery_since >= 0.8:
+			elif now - self.recovery_since >= recovery_timeout:
 				raise StopTrial("Corner recovery timed out")
 		else:
 			self.recovery_since = None
@@ -690,9 +968,12 @@ def parse_pose(message):
 	return t, Pose(x, y, z, math.atan2(fy, fx), speed)
 
 
-def follow(points, path, focused, held, send_key, live, display=None, qz=None, cruise_trigger=CRUISE_TRIGGER, checkpoint=None):
+def follow(points, path, focused, held, send_key, live, display=None, qz=None,
+		cruise_trigger=CRUISE_TRIGGER, checkpoint=None, on_tick=None,
+		loop_forever=False, on_lap=None):
 	"""One explicitly armed segment, with fresh control state on resume."""
 	follower = Follower(points)
+	follower.loop_mode = loop_forever
 	started = time.time_ns()
 	previous = steering_pulse.stamp(path)
 	past = None
@@ -704,6 +985,10 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 	last_seen = time.monotonic()
 	neutralized = False
 	trace = []
+	laps = 1
+	pending_loop_rejoin = False
+	if on_lap:
+		on_lap(laps)
 	next_display = 0
 	plan = pace_plan(follower.points, 8)
 	limits = corner_limits(follower.points)
@@ -753,8 +1038,11 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			and time.monotonic() < deadline)
 
 	print("Live steering waiting for route toggle" if live else "Shadow mode: no keys", flush=True)
+	is_closed_loop = math.dist(points[0][:2], points[-1][:2]) < 0.25
 	try:
 		while time.monotonic() < deadline:
+			if on_tick:
+				on_tick()
 			now = time.monotonic()
 			if past is not None and not available():
 				raise StopTrial("Override, focus loss or telemetry timeout")
@@ -799,7 +1087,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			if past is not None and resuming != last_message.startswith("resume "):
 				raise StopTrial("Session changed")
 			if past is None and not resuming and getattr(run_trial, "rejoin", False):
-				follower.rejoin(pose)
+				follower.rejoin(pose, allow_ambiguous=loop_forever and is_closed_loop)
 				print(f"Parked rejoin at {follower.progress:.1f} m", flush=True)
 			if past is None and resuming:
 				if checkpoint is None:
@@ -850,7 +1138,38 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			if control_speed < 0.5:
 				raise StopTrial("Need manual throttle")
 			control_pose = Pose(pose.x, pose.y, pose.z, pose.yaw, control_speed)
-			side, steer = follower.step(control_pose, now)
+			if pending_loop_rejoin:
+				follower.rejoin(control_pose, allow_ambiguous=True, relaxed=True)
+				pending_loop_rejoin = False
+			try:
+				side, steer = follower.step(control_pose, now)
+			except StopTrial as stop:
+				reason = str(stop)
+				if loop_forever and reason in ("End of steering section", "Lost reference line", "Route progress discontinuity") and follower.progress >= len(points) - 12:
+					anchor = 0.0
+					try:
+						anchor = follower.project(control_pose, search_route=True,
+							allow_ambiguous=True, relaxed_rejoin=True)[1]
+					except StopTrial:
+						anchor = 0.0
+					if anchor >= len(points) - 12:
+						anchor = 0.0
+					follower.progress = anchor
+					follower.started = False
+					follower.rejoined = True
+					follower.recovery_since = None
+					follower.last_side = None
+					follower.prev_effective_error = 0
+					follower.current_stick = 0
+					follower.last_time = now
+					pending_loop_rejoin = True
+					laps += 1
+					print(f"Loop lap {laps} handoff ({reason})", flush=True)
+					if on_lap:
+						on_lap(laps)
+					show(t, f"Lap {laps} started")
+					continue
+				raise
 			tspeed = follower.telemetry.ground_speed_mps if follower.telemetry else control_speed
 			target_speed_mps = 0.0
 			throttle = 0.0
@@ -873,7 +1192,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 				turn = ""
 				if live and abs(steer) > STICK_DEADBAND:
 					turn = f"   |   Steer {'LEFT' if steer < 0 else 'RIGHT'} {abs(steer):.2f}"
-				show(t, f"{follower.progress:.0f} / {len(follower.points) - 1}   |   {line}   |   {label}{turn}")
+				show(t, f"Lap {laps}   |   {follower.progress:.0f} / {len(follower.points) - 1}   |   {line}   |   {label}{turn}")
 				next_display = now + 0.15
 			if live:
 				try:
@@ -891,11 +1210,18 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 		return trace, str(stop)
 
 
-def run_trial(points, pid, directory, live):
+def run_trial(points, pid, directory, live, route_path=None):
 	if pid <= 0 or not directory.is_dir() or len(points) < 13:
 		raise ValueError("Check game PID, mod directory and route length")
 	persistent = live and bool(getattr(run_trial, "qz_url", None))
 	focused, held, send, reset = steering_pulse.game_window(pid, connect_pad=persistent)
+	active_route = Path(route_path) if route_path else None
+	mode_file = directory / "ui-lap-mode.txt"
+	if mode_file.exists():
+		try:
+			run_trial.loop_forever = mode_file.read_text(encoding="ascii").strip().lower() == "on"
+		except OSError:
+			pass
 	def display(t, label):
 		mode = "Steering" if live else "Preview"
 		(directory / "route-status.txt").write_text(f"{t:.4f} {mode} | {label}\n", encoding="ascii")
@@ -906,11 +1232,29 @@ def run_trial(points, pid, directory, live):
 
 	checkpoint = None
 	while True:
+		active_route, points = process_ui_request(directory, active_route, points)
+
+		def write_lap(count):
+			(directory / "ui-lap-count.txt").write_text(str(count) + "\n", encoding="ascii")
+
+		def ui_tick():
+			nonlocal active_route, points
+			next_route, next_points = process_ui_request(directory, active_route, points)
+			if next_route != active_route:
+				active_route, points = next_route, next_points
+				raise StopTrial("Route switched")
+			active_route, points = next_route, next_points
+
 		# Keep the same controller and power connection, but require a new
 		# rider toggle after release. Never re-arm on the previous pose file.
 		reason = "Fault"
 		try:
-			trace, reason = follow(points, directory / "route-pose.txt", focused, held, send, live, display, qz, getattr(run_trial, "cruise_trigger", CRUISE_TRIGGER), checkpoint)
+			trace, reason = follow(points, directory / "route-pose.txt", focused, held, send,
+				live, display, qz, getattr(run_trial, "cruise_trigger", CRUISE_TRIGGER),
+				checkpoint, on_tick=ui_tick,
+				loop_forever=bool(getattr(run_trial, "loop_forever", False)
+					and math.dist(points[0][:2], points[-1][:2]) < 0.25),
+				on_lap=write_lap)
 		finally:
 			try:
 				reset()
@@ -933,6 +1277,7 @@ def run_trial(points, pid, directory, live):
 					break
 			except PermissionError:
 				pass
+			active_route, points = process_ui_request(directory, active_route, points)
 			time.sleep(0.1)
 
 
@@ -972,7 +1317,8 @@ if __name__ == "__main__":
 			parser.error("Supply --mod for an in-game trial")
 		run_trial.qz_url = args.qz
 		run_trial.cruise_trigger = clamp(args.cruise_trigger, 0.0, 1.0)
-		run_trial(points, args.live if args.live is not None else args.shadow, args.mod, args.live is not None)
+		run_trial(points, args.live if args.live is not None else args.shadow, args.mod,
+			args.live is not None, route_path=args.route)
 		sys.exit(0)
 	for speed in args.speeds:
 		if not 0.5 <= speed <= 12:

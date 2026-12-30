@@ -26,3 +26,7 @@ Thumbs.db
 *.failed
 *.metadata
 *.fit.part
+
+# Private CET captures and generated routes
+/exports/
+__pycache__/

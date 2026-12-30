@@ -528,3 +528,21 @@ Climb short retry, same gentle line and controls. Parked pitch -1.13 deg. Rider 
 
 Offline replay: 1406 short climb decisions with position absent at index 100 modulo 170. Original reset yielded blank NP. WorkoutFeed and clean replay both yielded 241 W NP, 203 W average. Lua 5.1 mocked drawing reported NP W 241 then NP W -- after 0.8 s frozen. Original transient reads were not logged. 53 tests passed. Observer restarted parked, live NP pending.
 Rider verified CyberCycle: toggle live HUD in game. Hide and restore passed.
+FIT pilot: Python 3.14 Garmin FIT SDK 21.225.0 and fitdecode 0.11.0. Expected GPS-free import. Short climb decision replay 83 records, 233.41 m, 82 s, 22 m ascent. Tudo offline processRideFile accepted all samples. Mocked Lua 5.1 completion prompt and save click passed. Gap test preserved 4 timer seconds in 13 elapsed. 55 tests passed. In-game save and Tudo persistence pending. Keep journals private and remove the optional recorder when finished.
+
+### Night City short climb replay
+
+Local capture, one-second nearest pose, virtual FIT and independent CRC readback. Tudo file processing and route extraction returned one 83-sample line with zero coordinate difference. Four zoom-18 tiles showed the correct U-turn and exit. Maximum sampled distance to nearest white street-fill pixel about 4.4 m on the approach. This is a visual check, not lane guidance. No coordinate correction applied. Offline HTML default dark filter tested in Chrome. Keep FIT, map preview and captures private. Signed-in rendering pending.
+
+## Parked FIT import pilot
+Python 3.14, Garmin SDK 21.225.0, fitdecode 0.11.0. Run unittest discover
+separately for ride_fit_test.py and ride_history_test.py with -B and the FIT
+dependencies. Expect local-only save, preserved originals, interrupted recovery
+and remembered receipts. Offline targeted checks passed. Mock Lua exercised
+confirmation. Firebase emulators retained one original under concurrent retries.
+Early CET finish and hosted upload passed on Climb 1419. See docs/RIDE_TELEMETRY.md for sample counts. Stop the history worker with Ctrl+C.
+
+
+### HUD telemetry gaps
+
+Python 3.14 and mocked Lua 5.1 via Lupa. Replay a 1260 m course at 3 m with a 2.1 percent grade. Drop the route fields for 100, 350 and 500 ms cumulative. Expected and observed: checkpoint 4/1261 visible for the first two, cleared on the third. Missing power warned immediately. Resistance off cleared cached progress and a stalled sequence hid the route. In-memory only. Live review pending.

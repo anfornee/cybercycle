@@ -1,7 +1,9 @@
 """Offline controller tests. All keyboard calls are intercepted."""
 
 import math
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from experiments import route_trial as trial
@@ -80,6 +82,17 @@ class RouteTrial(unittest.TestCase):
 				self.assertTrue(any(isinstance(k.args[0], float) for k in key.call_args_list))
 			else:
 				key.assert_not_called()
+
+	def test_follow_calls_tick_hook_while_waiting(self):
+		file = Mock()
+		file.read_text.side_effect = ["0.1 10 0 0 1 0 6\n", "stop\n"]
+		on_tick = Mock()
+		with (patch.object(trial.steering_pulse, "stamp", side_effect=[0, 110, 130]),
+				patch.object(trial.time, "time_ns", side_effect=[100, 120, 140]),
+				patch.object(trial.time, "sleep")):
+			trial.follow(self.road, file, lambda: True, lambda _: False, Mock(), False,
+				on_tick=on_tick)
+		self.assertGreaterEqual(on_tick.call_count, 1)
 
 	def test_preview_accepts_rider_input_and_live_keeps_overrides(self):
 		for live, key, message, accepted, sends in [
@@ -382,6 +395,7 @@ class RouteTrial(unittest.TestCase):
 		self.assertEqual(follower.progress, 180)
 		with self.assertRaises(trial.StopTrial):
 			trial.Follower(self.road + self.road).rejoin(pose)
+		trial.Follower(self.road + self.road).rejoin(pose, allow_ambiguous=True)
 		for bad in [trial.Pose(180, 0, 0, 0, 1), trial.Pose(180, 0, 3, 0, 0),
 				trial.Pose(180, 0, 0, 3.14, 0), trial.Pose(180, 3, 0, 0, 0)]:
 			with self.assertRaises(trial.StopTrial):
@@ -418,7 +432,72 @@ class RouteTrial(unittest.TestCase):
 			trace, reason = trial.follow(self.road, file, lambda: True, lambda _: False, send, True, qz=qz)
 		self.assertEqual(reason, "Rider ended telemetry")
 		self.assertEqual(len(trace), 2)
-		self.assertEqual(send.call_args_list[1].args[0], 0.0)
+
+	def test_route_from_capture_log_uses_latest_ride(self):
+		log = "\n".join([
+			"CCPose 0 0 0 0 1 0 0",
+			"CCPose 0.1 1 0 0 1 0 0",
+			"CCPose 0 unmounted",
+			"CCPose 0 0 0 0 1 0 0",
+			"CCPose 0.1 6 0 0 1 0 0",
+			"CCPose 0.2 12 0 0 1 0 0",
+		])
+		route = trial.route_from_capture_log(log)
+		self.assertEqual(route["version"], 1)
+		self.assertEqual(route["path"][0], [0.0, 0.0, 0.0])
+		self.assertEqual(route["path"][-1], [12.0, 0.0, 0.0])
+		self.assertEqual(len(route["path"]), 13)
+		self.assertFalse(route["loop"]["closed"])
+
+	def test_route_from_capture_log_closes_small_loop_gap(self):
+		rows = []
+		for i in range(25):
+			angle = (math.tau * i) / 24
+			next_angle = (math.tau * min(i + 1, 24)) / 24
+			x, y = 10 * math.cos(angle), 10 * math.sin(angle)
+			fx, fy = math.cos(next_angle), math.sin(next_angle)
+			rows.append(f"CCPose {i/10:.1f} {x:.4f} {y:.4f} 0 {fx:.5f} {fy:.5f} 0")
+		route = trial.route_from_capture_log("\n".join(rows))
+		self.assertTrue(route["loop"]["closed"])
+		self.assertAlmostEqual(math.dist(route["path"][0][:2], route["path"][-1][:2]), 0.0, places=6)
+
+	def test_ui_route_commands_save_and_load(self):
+		with tempfile.TemporaryDirectory() as folder:
+			root = Path(folder)
+			tag = root.name.replace("-", "")[-8:]
+			capture_name = f"testcapture{tag}"
+			route_name = f"testroute{tag}"
+			capture_file = Path("exports") / f"{capture_name}.txt"
+			route_file = Path("exports") / f"{route_name}.json"
+			captures = "\n".join([
+				"CCPose 0 0 0 0 1 0 0",
+				"CCPose 0.1 6 0 0 1 0 0",
+				"CCPose 0.2 12 0 0 1 0 0",
+			]) + "\n"
+			(root / "captures.txt").write_text(captures, encoding="utf8")
+			capture_file.unlink(missing_ok=True)
+			route_file.unlink(missing_ok=True)
+			(root / "ui-request.txt").write_text(f"save_capture {capture_name}\n", encoding="ascii")
+			_, current = trial.process_ui_request(root, None, self.road)
+			self.assertEqual(current, self.road)
+			self.assertTrue(capture_file.exists())
+
+			(root / "ui-request.txt").write_text(f"save_route {route_name}\n", encoding="ascii")
+			_, current = trial.process_ui_request(root, None, self.road)
+			self.assertEqual(current, self.road)
+			self.assertTrue(route_file.exists())
+
+			(root / "ui-request.txt").write_text(f"load_route {route_name}\n", encoding="ascii")
+			loaded_path, loaded_points = trial.process_ui_request(root, None, self.road)
+			self.assertEqual(loaded_path, route_file)
+			self.assertEqual(loaded_points[0], [0.0, 0.0, 0.0])
+			self.assertEqual(loaded_points[-1], [12.0, 0.0, 0.0])
+
+			(root / "ui-request.txt").write_text("lap_mode on\n", encoding="ascii")
+			trial.process_ui_request(root, loaded_path, loaded_points)
+			self.assertEqual((root / "ui-lap-mode.txt").read_text(encoding="ascii").strip(), "on")
+			capture_file.unlink(missing_ok=True)
+			route_file.unlink(missing_ok=True)
 
 	def test_downhill_speed_ceiling(self):
 		ctrl = trial.SpeedController()

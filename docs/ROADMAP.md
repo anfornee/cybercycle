@@ -30,6 +30,11 @@ Private route files and QZ recordings stay local. Keep the helper off between te
 
 [Gentle path comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · Keep the original Switchbacks 01 line as the reference. The gentle copy is optional pending visual lane review. Reverse simulation does not establish lane direction.
 
+Route-library workflow now includes a CET overlay request panel for save capture, save route and load route actions via the running helper. In-game validation of this UI flow remains open.
+
+Loop handling now includes save-time loop closure attempts for near-loop captures and an in-panel infinite-laps toggle for closed routes.
+Current rider sessions still show end-of-lap reference loss on loop routes. Treat loop mode as experimental and use single-lap routes for current ride sessions.
+
 ## Live HUD verification
 
 The rider accepted the layout, full climb with stop and restart, and short retry. The [offline replay](../experiments/PHASE1.md#normalized-power-replay) restored normalized power. Confirm NP after 30 seconds of continuous watts in game. Physical resistance recovery remains open.

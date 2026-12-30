@@ -196,3 +196,28 @@ Before distribution review current publisher game and fan-content terms, each de
 ## Climb HUD evidence
 
 The read-only DirCon observer received cadence alongside the waiting helper. See the [ride tests](../experiments/PHASE1.md#live-climb-hud) and [position gap replay](../experiments/PHASE1.md#normalized-power-replay). For calorie estimation see [TrainerRoad on calories and power](https://support.trainerroad.com/hc/trainerroad-support/articles/115005942826-calories-and-power).
+Garmin activity format https://developer.garmin.com/fit/file-types/activity and local Tudo lib/rides/import.ts plus lib/parseFit.ts. Test with processRideFile using an in-memory File. Session totalAscent drives gain. Missing coordinates parsed as null.
+
+## Route library UI bridge evidence
+
+Local offline verification on 2026-12-30:
+
+- `python -m unittest tests.route_trial_test -q` passed with new route-library tests.
+- New helper parsing converts latest `CCPose` capture rows into V1 distance-sampled route JSON using the same gap and spacing constraints as existing tooling.
+- UI request commands (`save_capture`, `save_route`, `load_route`) write status rows to `ui-status.txt` for CET panel feedback.
+
+Assumption: CET `ImGui.InputText` behavior in the installed build matches current panel usage. Question: confirm in-game panel readability and request timing during a live helper session.
+
+2026-12-30 follow-up: helper now polls UI requests while waiting for route toggles, preventing stale route-save status from persisting between rides. Offline tests cover save/load plus lap-mode request handling and loop closure metadata.
+
+### Night City overlay
+
+[Navigator coordinates](https://github.com/ceepu45/nightcitynavigator/blob/main/src/gameinterface.rs), [copyright](https://nightcitynavigator.com/copyright) and the [Navigator map](https://nightcitynavigator.com/) layer U, XYZ Night City raster. Data terms and tile hosting permission are separate checks. Offline short ride readback via Tudo processRideFile and readRideRoute returned matching sample and route coordinates. See experiments/PHASE1.md.
+
+## Archived ride timestamps
+
+Offline evidence: compare LastWriteTime minus final elapsed for paired private route results and poses. Both resolve to the same local start second on the latest archived switchbacks run. Creation time reflects a later copy.
+
+### HUD telemetry gaps
+
+Reproduce the flicker offline by following a valid ride.txt row with changing sequence numbers, unavailable speed and distance, and fresh watts. The mirror gates progress on the game status while QZ stays independent. The exact cause of each live gap is unconfirmed.
