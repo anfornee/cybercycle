@@ -190,3 +190,5 @@ Before distribution review current publisher game and fan-content terms, each de
 [Switchbacks downhill](../experiments/PHASE1.md#switchbacks-downhill--brake-and-bend-preview) · Recorded eight-metre chords distinguish the tighter final turn. Rider-reported banking is unmeasured.
 
 [Switchbacks finish and moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) · The final route results reached 1053.72 m. QZ delivered 186 samples but the helper sent zero resistance commands. A successful steering finish alone cannot validate physical load control.
+
+[Gentle switchbacks comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · The candidate reduced variation in turn angle by 43% with 6.45 cm maximum movement. Both paths had the same fixed-speed completion counts. The two [traffic flags](ROUTE_BUILDER.md#finding-a-lane--proposed) gave no lane-edge distances.

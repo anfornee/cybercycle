@@ -23,3 +23,7 @@ Compare the game's lane and traffic slot flags with manual travel centered, near
 3. Consider intelligent routing once a permitted road graph with direction and connectivity is verified. Test stacked roads and one-way junctions before suggesting routes.
 
 Manual mode displays guidance. Assisted mode proposes bounded corrections. Automatic mode follows a look-ahead point on the recorded line. Match by progress, heading and height to avoid crossing onto another deck. Release assistance on deviation, ambiguity or rider override. Test a loop, overpass and broken segment offline. World points have no GPS meaning.
+
+## Gentle smoothing · Offline comparison
+
+Run python -B experiments/compare_lines.py local-data/switchbacks-01.json local-data/switchbacks-01-gentle.json from the repo with a new output filename. The input stays intact. The candidate follows adjacent samples in recording order, fixes the first and last two samples, keeps elevation and limits horizontal movement to 10 cm from each original sample. The same bound holds between corresponding points on the linear segments. This provides a trace comparison only. Check painted edges, lane direction and deck visually before selecting a line. [Evidence](../experiments/PHASE1.md#gentle-switchbacks-comparison)

@@ -173,3 +173,7 @@ Use fresh watts with a persistent SI speed state. Keep wheel speed diagnostic. G
 ## 2026-12-30 · Switchbacks baseline
 
 Keep the completed downhill steering and curvature preview as the comparison for future route changes. Preserve the existing grade scale and level 12 cap. A clean parked refusal may preserve prior arming. A live fault requires explicit rearming. Record trainer commands and observed physical load separately from pace targets. [Ride evidence](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry)
+
+## 2026-12-30 · Route comparison and UI priority
+
+Retain the completed Switchbacks 01 reference for comparisons. Keep the gentle copy private and optional because the traffic flags cannot establish lane clearance. The rider chose [HUD design](UI_UX.md#first-rider-hud-preview) next. Physical resistance recovery remains open independently.

@@ -509,3 +509,7 @@ Offline corner_limits on switchbacks-01 leaves all four centers at 30 mph. At 99
 ### Switchbacks finish and moving retry
 
 2026-12-30 · GOG CET, Ghost Mode, QZ 2.21.6. Private 134557 trial completed at 1053.72 m, 1697 decisions. Last turn near 1031 m improved from 26.3 to 19.8 mph, 1045 m at 16.9. Rider accepted turns. Rider reported missing reset. Alignment hint then Park before rejoining disarmed writes before 9 m rejoin. Zero DirCon sends, 186 QZ samples preserved. Helper 41712 stopped. Treat moving preflight as parked refusal only before starting with clean bridge. Mocked retry through finish requests 1 then 5. 46 Python tests passed. Verify physical load and reset next ride.
+
+### Gentle switchbacks comparison
+
+2026-12-30 · Python 3.14 offline, helper off. See [comparison command](../docs/ROUTE_BUILDER.md#gentle-smoothing--offline-comparison). Goal: reduce heading fluctuations without widening the 17 mph bottom target. Maximum shift 6.45 cm at index 32. Total absolute change in successive heading increments fell from 161.87 to 92.42 degrees. At 17 and 20 mph both paths finished all three offsets in both directions. At 25 and 30 mph both lost the bottom turn at every offset. Fixed-speed steering simulation excludes braking. Traffic flags never changed from false in the two saved descent event histories. No lane clearance established. Both private copies retained. 48 Python tests passed.

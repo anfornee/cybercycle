@@ -4,7 +4,9 @@
 
 **Milestone 2 is open.** The rider completed the switchbacks descent with corner-speed preview. A moving start rejection disabled resistance before that run. The retry fix passed offline tests. Physical reset, fault handling and rearming still need verification.
 
-**Recommended next test:** Replay the [moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) with a simulated QZ connection. Verify rejection, accepted restart, grade writes and flat reset in order. Then test a stalled feed and dropped acknowledgement. Require a visible warning and explicit rearm after a fault. Follow the [hardware gate](HARDWARE_INTEGRATION.md) before physical checks.
+**Next session · Rider HUD.** Use the rider-provided Tour de Night City screenshot to design an [offline HUD preview](UI_UX.md#first-rider-hud-preview). Compare the riding view with a resistance-off state on simulated telemetry. Keep the accepted steering and resistance profile fixed.
+
+**Hardware follow-up:** Replay the [moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) with a simulated QZ connection. Verify rejection, accepted restart, grade writes and flat reset in order. Then test a stalled feed and dropped acknowledgement. Require a visible warning and explicit rearm after a fault. Follow the [hardware gate](HARDWARE_INTEGRATION.md) before physical checks.
 
 | Phase | Independent work and exit criteria |
 | --- | --- |
@@ -25,3 +27,5 @@
 - **Route editing** · Preserve the captured path as a baseline. Compare smoothed lane paths offline at switchbacks, crossings and stacked roads before a live trial. See the [reference review](TOUR_DE_NIGHT_CITY_REVIEW.md) for steering and rights constraints.
 
 Private route files and QZ recordings stay local. Keep the helper off between tests.
+
+[Gentle path comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · Keep the original Switchbacks 01 line as the reference. The gentle copy is optional pending visual lane review. Reverse simulation does not establish lane direction.
