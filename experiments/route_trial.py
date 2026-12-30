@@ -6,9 +6,12 @@ from pathlib import Path
 import argparse
 import json
 import math
+import socket
+import struct
 import threading
 import sys
 import time
+from urllib.parse import urlparse
 
 import websocket
 
@@ -32,7 +35,7 @@ MAX_LOOKAHEAD = 25.0
 BASE_GRACE_ANGLE = 0.03
 SPEED_GRACE_SCALE = 0.0015
 
-KP = 4.8
+KP = 5.2
 KD = 0.6
 HIGH_SPEED_DAMPING = 0.05
 
@@ -45,7 +48,7 @@ HARD_SIDE = 1.9
 GAMEPAD_X_SIGN = -1.0
 
 LATERAL_ASSIST_STRENGTH = 5.5
-YAW_ASSIST_STRENGTH = 4.0
+YAW_ASSIST_STRENGTH = 4.4
 MAX_ALLOWED_DRIFT = 0.5
 ENABLE_CORNER_SPEED_CAP = False
 MAX_CORNER_SPEED = 12.5
@@ -53,6 +56,16 @@ MAX_CORNER_SPEED = 12.5
 QZ_GRADE_DEADBAND = 0.5
 QZ_GRADE_RATE_LIMIT = 1.0
 CRUISE_TRIGGER = 0.22
+QZ_STALE_SECONDS = 2.0
+QZ_MIN_PEDAL_SPEED_KPH = 0.8
+QZ_MIN_PEDAL_WATTS = 8.0
+SPEED_CTRL_THROTTLE_BASE = 0.15
+SPEED_CTRL_THROTTLE_KP = 0.12
+SPEED_CTRL_BRAKE_GAIN = 0.35
+SPEED_CTRL_BRAKE_MAX = 0.8
+
+DIRCON_BIKE_UUID = bytes.fromhex("00002ad200001000800000805f9b34fb")
+DIRCON_SIM_UUID = bytes.fromhex("00002ad900001000800000805f9b34fb")
 
 
 def clamp(value, low, high):
@@ -83,15 +96,31 @@ class TelemetryState:
 class QZBridge:
 	def __init__(self, url):
 		self.url = url
+		self.scheme = ""
+		self.host = ""
+		self.port = 0
 		self.ws = None
+		self.sock = None
 		self.thread = None
 		self.lock = threading.Lock()
 		self.latest = None
 		self.last_grade = None
 		self.last_grade_at = 0.0
+		self._parse_url()
+
+	def _parse_url(self):
+		parsed = urlparse(self.url)
+		self.scheme = (parsed.scheme or "").lower()
+		self.host = parsed.hostname or ""
+		if self.scheme == "dircon":
+			self.port = parsed.port or 36866
 
 	def start(self):
 		if not self.url:
+			return
+		if self.scheme == "dircon":
+			self.thread = threading.Thread(target=self._run_dircon, daemon=True)
+			self.thread.start()
 			return
 		def on_message(_, message):
 			try:
@@ -108,18 +137,90 @@ class QZBridge:
 		self.thread = threading.Thread(target=app.run_forever, daemon=True)
 		self.thread.start()
 
+	def _run_dircon(self):
+		if not self.host:
+			return
+		try:
+			sock = socket.create_connection((self.host, self.port), timeout=3)
+		except OSError as error:
+			print(f"DirCon connect failed: {error}", flush=True)
+			return
+		sock.settimeout(1.0)
+		self.sock = sock
+		print(f"DirCon connected {self.host}:{self.port}", flush=True)
+		pending = b""
+		try:
+			sock.sendall(bytes([1, 5, 1, 0, 0, 17]) + DIRCON_BIKE_UUID + bytes([1]))
+			while True:
+				try:
+					chunk = sock.recv(4096)
+				except socket.timeout:
+					continue
+				if not chunk:
+					break
+				pending += chunk
+				while len(pending) >= 6:
+					end = 6 + int.from_bytes(pending[4:6], "big")
+					if len(pending) < end:
+						break
+					frame, pending = pending[:end], pending[end:]
+					if frame[0] != 1 or frame[1] != 6 or frame[3] != 0 or frame[6:22] != DIRCON_BIKE_UUID:
+						continue
+					if end < 34 or int.from_bytes(frame[22:24], "little") != 0x264:
+						continue
+					with self.lock:
+						self.latest = {
+							"t": time.monotonic(),
+							"speed": int.from_bytes(frame[24:26], "little") / 100.0,
+							"cadence": int.from_bytes(frame[26:28], "little") / 2.0,
+							"watts": struct.unpack("<h", frame[30:32])[0],
+						}
+		except OSError as error:
+			print(f"DirCon stream error: {error}", flush=True)
+		finally:
+			try:
+				sock.close()
+			except OSError:
+				pass
+			if self.sock is sock:
+				self.sock = None
+			print("DirCon disconnected", flush=True)
+
 	def throttle(self):
-		with self.lock:
-			row = self.latest
-		if not row or time.monotonic() - row["t"] > 2:
+		sample = self.sample()
+		if not sample or not sample["fresh"]:
 			return None
-		speed = row["speed"] if isinstance(row.get("speed"), (int, float)) else 0.0
-		watts = row["watts"] if isinstance(row.get("watts"), (int, float)) else 0.0
+		speed = sample["speed_kph"] if sample["speed_kph"] is not None else 0.0
+		watts = sample["watts"] if sample["watts"] is not None else 0.0
 		return clamp(max(speed / 40.0, watts / 320.0), 0.0, 1.0)
 
+	def sample(self):
+		with self.lock:
+			row = self.latest
+		if not row:
+			return None
+		age = time.monotonic() - row["t"]
+		speed_kph = row["speed"] if isinstance(row.get("speed"), (int, float)) and row.get("speed") >= 0 else None
+		watts = row["watts"] if isinstance(row.get("watts"), (int, float)) and row.get("watts") >= 0 else None
+		cadence = row["cadence"] if isinstance(row.get("cadence"), (int, float)) and row.get("cadence") >= 0 else None
+		pedaling = (speed_kph is not None and speed_kph >= QZ_MIN_PEDAL_SPEED_KPH) or (watts is not None and watts >= QZ_MIN_PEDAL_WATTS)
+		if speed_kph is not None:
+			target_speed_mps = speed_kph / 3.6
+		elif watts is not None:
+			target_speed_mps = clamp(watts * 0.03, 0.0, 12.0)
+		else:
+			target_speed_mps = 0.0
+		return {
+			"fresh": age <= QZ_STALE_SECONDS,
+			"age": age,
+			"speed_kph": speed_kph,
+			"watts": watts,
+			"cadence": cadence,
+			"pedaling": pedaling,
+			"target_speed_mps": target_speed_mps,
+		}
+
 	def push_grade(self, grade):
-		if not self.ws:
-			return
 		now = time.monotonic()
 		if self.last_grade is not None and abs(grade - self.last_grade) < QZ_GRADE_DEADBAND:
 			return
@@ -127,6 +228,19 @@ class QZBridge:
 			return
 		self.last_grade = grade
 		self.last_grade_at = now
+		if self.scheme == "dircon":
+			if not self.sock:
+				return
+			encoded = int(clamp(round(grade * 100), -2000, 2000))
+			payload = struct.pack("<hhBB", 0, encoded, 0, 0)
+			frame = bytes([1, 5, 1, 0, 0, 16 + len(payload)]) + DIRCON_SIM_UUID + payload
+			try:
+				self.sock.sendall(frame)
+			except OSError:
+				pass
+			return
+		if not self.ws:
+			return
 		try:
 			self.ws.send(json.dumps({"msg": "change_resistance", "content": {"grade": round(grade, 2)}}))
 		except Exception:
@@ -219,6 +333,13 @@ class Follower:
 			MIN_LOOKAHEAD,
 			MAX_LOOKAHEAD,
 		)
+		i0 = max(0, min(len(self.points) - 2, int(self.progress)))
+		i1 = max(0, i0 - 3)
+		i2 = min(len(self.points) - 1, i0 + 3)
+		h1 = math.atan2(self.points[i0][1] - self.points[i1][1], self.points[i0][0] - self.points[i1][0])
+		h2 = math.atan2(self.points[i2][1] - self.points[i0][1], self.points[i2][0] - self.points[i0][0])
+		curvature = min(1.0, abs(math.remainder(h2 - h1, math.tau)) / math.radians(35))
+		lookahead_distance = MIN_LOOKAHEAD + (lookahead_distance - MIN_LOOKAHEAD) * (1.0 - curvature)
 		lookahead = min(left, lookahead_distance)
 		x, y, _ = at(self.points, self.progress + lookahead)
 		dx, dy = x - pose.x, y - pose.y
@@ -264,6 +385,26 @@ class Follower:
 		)
 
 		return assisted_side, self.current_stick
+
+
+class SpeedController:
+	def __init__(self):
+		self.last_t = None
+
+	def step(self, target_speed_mps, current_speed_mps, now, pedaling):
+		self.last_t = now
+		target = max(0.0, float(target_speed_mps))
+		current = max(0.0, float(current_speed_mps))
+		if target <= 0.1:
+			throttle = 0.0
+		else:
+			throttle = clamp(SPEED_CTRL_THROTTLE_BASE + (target - current) * SPEED_CTRL_THROTTLE_KP, 0.0, 1.0)
+		brake = 0.0
+		if current > 1.0 and current > target + 0.5:
+			brake = clamp((current - target - 0.5) * SPEED_CTRL_BRAKE_GAIN, 0.0, SPEED_CTRL_BRAKE_MAX)
+		if current <= 1.0 or (target <= 0.1 and current <= 1.0):
+			brake = 0.0
+		return throttle, brake
 
 
 def pace_plan(points, cruise):
@@ -328,6 +469,8 @@ def parse_pose(message):
 		t, x, y, z, fx, fy, speed = map(float, fields)
 	except ValueError as error:
 		raise StopTrial("Unreadable pose") from error
+	if -0.2 < speed < 0:
+		speed = 0.0
 	if not all(math.isfinite(q) for q in (t, x, y, z, fx, fy, speed)) or not 0.8 < math.hypot(fx, fy) < 1.01:
 		raise StopTrial("Invalid pose")
 	return t, Pose(x, y, z, math.atan2(fy, fx), speed)
@@ -347,6 +490,25 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 	trace = []
 	next_display = 0
 	plan = pace_plan(follower.points, 8)
+	speed_ctrl = SpeedController()
+	next_qz_log = 0.0
+
+	def live_drive(now, speed_mps):
+		nonlocal next_qz_log
+		if not qz:
+			return cruise_trigger, 0.0, cruise_trigger * 12.0
+		sample = qz.sample()
+		if sample and now >= next_qz_log:
+			next_qz_log = now + 1.0
+			speed_label = "n/a" if sample["speed_kph"] is None else f"{sample['speed_kph']:.2f}"
+			watts_label = "n/a" if sample["watts"] is None else f"{sample['watts']:.0f}"
+			cadence_label = "n/a" if sample.get("cadence") is None else f"{sample['cadence']:.1f}"
+			print(f"QZ speed={speed_label} kph cadence={cadence_label} rpm watts={watts_label} age={sample['age']:.2f}s", flush=True)
+		if not sample or not sample["fresh"]:
+			return 0.0, 0.0, 0.0
+		target_speed_mps = sample["target_speed_mps"]
+		throttle, brake = speed_ctrl.step(target_speed_mps, speed_mps, now, sample["pedaling"])
+		return throttle, brake, target_speed_mps
 
 	def show(t, label):
 		if not display:
@@ -414,6 +576,15 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			previous, past, past_pose = stamp, t, pose
 			last_seen = now
 			if not follower.started and -0.1 <= control_speed < 0.5:
+				if live:
+					throttle, brake, _ = live_drive(now, 0.0)
+					try:
+						send_key(0.0, throttle, brake)
+					except TypeError:
+						try:
+							send_key(0.0, throttle)
+						except TypeError:
+							send_key(0.0)
 				if now >= next_display:
 					show(t, "Waiting for manual throttle")
 					next_display = now + 0.15
@@ -423,7 +594,12 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 			control_pose = Pose(pose.x, pose.y, pose.z, pose.yaw, control_speed)
 			side, steer = follower.step(control_pose, now)
 			tspeed = follower.telemetry.ground_speed_mps if follower.telemetry else control_speed
-			trace.append((t, follower.progress, side, tspeed, steer))
+			target_speed_mps = 0.0
+			throttle = 0.0
+			brake = 0.0
+			if live:
+				throttle, brake, target_speed_mps = live_drive(now, tspeed)
+			trace.append((t, follower.progress, side, tspeed, steer, target_speed_mps))
 			if now >= next_display:
 				target = plan[int(follower.progress)]
 				label = "Ease off" if pose.speed > target + 0.75 else "Manual pace"
@@ -434,15 +610,15 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None, c
 				show(t, f"{follower.progress:.0f} / {FIRST_SECTION}   |   {line}   |   {label}{turn}")
 				next_display = now + 0.15
 			if live:
-				throttle = qz.throttle() if qz else None
-				if throttle is None:
-					throttle = cruise_trigger
 				if qz and follower.telemetry:
 					qz.push_grade(follower.telemetry.smoothed_grade_percent)
 				try:
-					send_key(GAMEPAD_X_SIGN * steer, throttle)
+					send_key(GAMEPAD_X_SIGN * steer, throttle, brake)
 				except TypeError:
-					send_key(GAMEPAD_X_SIGN * steer)
+					try:
+						send_key(GAMEPAD_X_SIGN * steer, throttle)
+					except TypeError:
+						send_key(GAMEPAD_X_SIGN * steer)
 		raise StopTrial("Trial expired")
 	except StopTrial as stop:
 		print(stop, flush=True)
@@ -472,7 +648,7 @@ def run_trial(points, pid, directory, live):
 		with (directory / "route-results.txt").open("a", encoding="ascii") as file:
 			file.write(f"Trial live={live} {reason}\n")
 			for row in trace:
-				file.write("%.3f %.2f %.3f %.2f %.3f\n" % row)
+				file.write("%.3f %.2f %.3f %.2f %.3f %.2f\n" % row)
 
 
 if __name__ == "__main__":

@@ -83,16 +83,18 @@ def game_window(pid):
 			return False
 		return bool(user.GetAsyncKeyState(key) & 0x8000)
 
-	def send(steer, throttle=None):
+	def send(steer, throttle=None, brake=None):
 		nonlocal gamepad
 		value = max(-1.0, min(1.0, float(steer)))
 		trigger = 0.0 if throttle is None else max(0.0, min(1.0, float(throttle)))
+		left_trigger = 0.0 if brake is None else max(0.0, min(1.0, float(brake)))
 		if vg:
-			if abs(value) > 0.01 and gamepad is None:
+			if (abs(value) > 0.01 or trigger > 0.01) and gamepad is None:
 				gamepad = vg.VX360Gamepad()
 			if gamepad:
 				gamepad.left_joystick_float(x_value_float=value, y_value_float=0.0)
 				gamepad.right_trigger_float(trigger)
+				gamepad.left_trigger_float(left_trigger)
 				gamepad.update()
 				return
 		left_down = value <= -0.08
@@ -105,7 +107,7 @@ def game_window(pid):
 			pressed["right"] = right_down
 
 	def reset():
-		send(0.0, 0.0)
+		send(0.0, 0.0, 0.0)
 
 	return focused, held, send, reset
 

@@ -191,3 +191,54 @@ class RouteTrial(unittest.TestCase):
 			trial.follow(self.road, file, lambda: True, lambda _: False, key, True, hud)
 		messages = [call.args[1] for call in hud.call_args_list]
 		self.assertTrue(any("Line" in text or "On line" in text for text in messages))
+
+	def test_live_qz_idle_does_not_use_cruise_trigger(self):
+		file = Mock()
+		file.read_text.side_effect = ["0.1 10 0 0 1 0 0.02\n", "stop\n"]
+		sent = []
+
+		class QZ:
+			def sample(self):
+				return None
+
+			def push_grade(self, _):
+				return None
+
+		def send(steer, throttle=None, brake=None):
+			sent.append((steer, throttle, brake))
+
+		with (patch.object(trial.steering_pulse, "stamp", side_effect=[0, 110, 130]),
+				patch.object(trial.time, "time_ns", side_effect=[100, 120, 140]),
+				patch.object(trial.time, "sleep")):
+			trial.follow(self.road, file, lambda: True, lambda _: False, send, True, qz=QZ())
+		self.assertTrue(sent)
+		self.assertEqual(sent[0][1], 0.0)
+
+	def test_live_qz_speed_sample_drives_throttle_from_standstill(self):
+		file = Mock()
+		file.read_text.side_effect = ["0.1 10 0 0 1 0 0.02\n", "stop\n"]
+		sent = []
+
+		class QZ:
+			def sample(self):
+				return {
+					"fresh": True,
+					"age": 0.1,
+					"speed_kph": 18.0,
+					"watts": 120.0,
+					"pedaling": True,
+					"target_speed_mps": 5.0,
+				}
+
+			def push_grade(self, _):
+				return None
+
+		def send(steer, throttle=None, brake=None):
+			sent.append((steer, throttle, brake))
+
+		with (patch.object(trial.steering_pulse, "stamp", side_effect=[0, 110, 130]),
+				patch.object(trial.time, "time_ns", side_effect=[100, 120, 140]),
+				patch.object(trial.time, "sleep")):
+			trial.follow(self.road, file, lambda: True, lambda _: False, send, True, qz=QZ())
+		self.assertTrue(sent)
+		self.assertGreater(sent[0][1], 0.0)

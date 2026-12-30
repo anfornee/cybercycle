@@ -21,7 +21,7 @@ Test frozen data, command rejection, process crash, radio loss and stuck load wi
 
 Use this profile for repeatable live runs while route selection is still CLI-driven:
 
-- QZ WebSocket URL: `ws://192.168.0.153:36866`
+- QZ DirCon URL: `dircon://192.168.0.153:36866`
 - Mode: `--live`
 - Mod directory: `C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose`
 - Route file: `C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json`
@@ -30,7 +30,31 @@ Use this profile for repeatable live runs while route selection is still CLI-dri
 Command template:
 
 ```powershell
-python -B -u experiments\route_trial.py "C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json" --live GAME_PID --mod "C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose" --qz "ws://192.168.0.153:36866"
+python -B -u experiments\route_trial.py "C:\Users\conta\Documents\coding\cybercycle\exports\route-long-route-01.json" --live GAME_PID --mod "C:\Program Files (x86)\GOG Galaxy\Games\Cyberpunk 2077\bin\x64\plugins\cyber_engine_tweaks\mods\CyberCyclePose" --qz "dircon://192.168.0.153:36866"
 ```
 
-Keep only the route path and PID variable per session. Replace the WebSocket URL if QZ host or port changes.
+Keep only the route path and PID variable per session. Replace the DirCon host or port if QZ network settings change.
+
+Current milestone state:
+
+- Continuous analog `VX360Gamepad` steering with spline rail-assist and corner-shortened lookahead is completing the first section at rider speed.
+- DirCon telemetry from the Merach S29 now drives live `right_trigger_float` acceleration and coasting without cruise fallback when no fresh telemetry is present.
+
+## Phase 2 longitudinal model target (proposed)
+
+Use SI power-balance speed solving so uphill and downhill behavior follows spline grade naturally.
+
+- Rider mass: `90.7 kg` (`200 lb`)
+- Rider height: `1.78 m` (`5'10"`) for `CdA` estimate
+- Include bike mass explicitly
+- Calibrate to flat-road anchors:
+	- `165–170 W @ 18–19 mph`
+	- `190–200 W @ 20–21 mph`
+
+## Phase 3 resistance mapping safety target (proposed)
+
+- Baseline: `BASE_FLAT_RESISTANCE = 5` (Merach S29 scale `1–16`)
+- Grade input: spline `smoothed_grade_percent`
+- Enforce bounded resistance rate-of-change and freshness deadlines
+- On stale/disconnect/fault, unload to verified safe low resistance and require manual rearm
+- Keep explicit rider arming before enabling live resistance writes

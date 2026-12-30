@@ -488,6 +488,7 @@ local function publishRoute()
 	if elapsed - routeTrial.start >= 120 then return "Time limit" end
 	local position, forward = vehicle:GetWorldPosition(), vehicle:GetWorldForward()
 	local speed = vehicle:GetCurrentSpeed()
+	if speed < 0 and speed > -0.2 then speed = 0 end
 	if speed < -0.1 then return "Speed invalid" end
 	local file, reason = io.open("route-pose.txt", "w")
 	if not file then return tostring(reason) end

@@ -159,6 +159,12 @@ Phase 1 references include the [CET installation instructions](https://wiki.redm
 
 For each finding record URL and revision, environment, observation, counterexamples and remaining uncertainty. A source symbol alone cannot establish device behavior.
 
-[V33 launch profile capture](../experiments/PHASE1.md) recorded a live run using `--qz ws://192.168.0.153:36866`, `--live` with current game PID, and exported route JSON. Helper startup reached `Live steering waiting for route toggle`, confirming argument validity for local repeat runs. QZ message schema acceptance by the iPhone host still requires repeated pedal and grade-write validation.
+[DirCon route-trial runs](../experiments/PHASE1.md) now use `--qz dircon://192.168.0.153:36866` and showed live indoor-bike telemetry (`speed`, `cadence`, `watts`) driving analog throttle/coast through the first steering section to `End of steering section`.
+
+Next evidence focus:
+
+- Longitudinal speed model calibration from SI power balance using rider mass `90.7 kg`, rider height `1.78 m`, bike mass and spline grade. Flat-road anchors: `165–170 W @ 18–19 mph` and `190–200 W @ 20–21 mph`.
+- Merach S29 resistance mapping safety behavior with `BASE_FLAT_RESISTANCE = 5` (1–16 scale), bounded write rate, stale-signal unload and explicit rider arming before any live resistance command.
+- Ghost Mode-assisted route validation before `.FIT` export and route checkpoint segmentation work.
 
 Before distribution review current publisher game and fan-content terms, each dependency license including QZ, tooling and FIT SDK terms, attribution, source obligations and bundling permissions. Track asset provenance. Exclude extracted game content and third-party binaries from packages until redistribution rights are established. Prefer linking to required tools. Project licensing and permitted release channels remain undecided.
