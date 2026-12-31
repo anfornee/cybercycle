@@ -255,3 +255,5 @@ Use one session-only Pose hotkey for both alignment displays. Filter routine lin
 Place Route between Workout and Resistance on the left to avoid covering objective text beneath the minimap. Keep the full route width for checkpoint counts.
 
 Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.
+
+Use the parked route picker and existing name input for route conversion. Require review before sending a tokenized save request. Keep ride naming separate and share conversion with legacy save_route requests.

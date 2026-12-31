@@ -165,7 +165,6 @@ local nextPinCheck = 0
 local selector = require("selector")
 local routeUi = {
 	captureName = "capture-" .. os.date("%Y%m%d-%H%M%S"),
-	routeName = "route-" .. os.date("%Y%m%d-%H%M%S"),
 	loadName = "",
 	status = "Start the route helper to save or load",
 	laps = false,
@@ -1090,8 +1089,6 @@ registerForEvent("onDraw", function()
 		local edited
 		edited, routeUi.captureName = safeInputText("Capture name", routeUi.captureName)
 		if ImGui.Button("Save capture") then queueRouteRequest("save_capture", routeUi.captureName) end
-		edited, routeUi.routeName = safeInputText("Route name", routeUi.routeName)
-		if ImGui.Button("Save route from latest capture") then queueRouteRequest("save_route", routeUi.routeName) end
 		edited, routeUi.loadName = safeInputText("Route to load", routeUi.loadName)
 		if ImGui.Button("Load route") then queueRouteRequest("load_route", routeUi.loadName) end
 		if routeUi.status and routeUi.status ~= "" then

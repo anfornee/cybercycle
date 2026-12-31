@@ -72,3 +72,5 @@ The helper must be running for save, load, refresh and lap requests. Wait for ac
 ### Full ride after restart
 
 If `local-data/6th-street.json` exists, the picker preselects it even when exports contains other courses. Otherwise browse for a saved JSON route. With an empty library, start Capture only and follow the [capture steps](#capture-only) before switching modes. The route stays private.
+
+Open F7 with the helper running while parked after capture stops. Press Up from the first route, type a name (1-40 characters, start with a letter or digit, spaces become hyphens), then Enter twice to review and save. R refreshes the list. Saving creates a local JSON without loading it. Raw Save capture remains in CET.

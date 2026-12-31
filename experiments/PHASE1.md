@@ -610,3 +610,7 @@ Repeated the bottom HUD mock with capture totals enabled at 2548x1423, 1920x1080
 ### Live HUD check
 
 The rider accepted the bottom panel and confirmed the left Route stack after reloading CET with the updated HUD and Pose. The previous right panel covered objective text. Live NP timing, gap recovery and the alignment hotkey were not individually reported.
+
+### Parked route save
+
+Python -B unittest discovery with route*test.py passed 54 tests in a temporary source copy. Synthetic captures covered missing data, invalid names, active trial refusal, capture-only and full mode, duplicate protection and preserving the loaded path. Mock Lua 5.1 picker commands covered empty library, keyboard case, space conversion, deletion, cancel, review, save reply, refresh and controller entry. Discard temporary requests and exports. Verify F7 focus and route preview in game after updating Pose and restarting the helper.

@@ -275,3 +275,5 @@ The first and last partial saves had matching local receipts. The rider later re
 The rider screenshot showed Route overlapping the objective beneath the minimap. See the [left column replay](../experiments/PHASE1.md#left-column-replay).
 
 Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.
+
+[Parked route save](../experiments/PHASE1.md#parked-route-save) exercised the selector with mocked commands and synthetic capture segments. Game input focus remains a live check.

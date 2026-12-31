@@ -558,10 +558,27 @@ def _write_route_list(directory, route_path):
 	(directory / "ui-routes.txt").write_text("\n".join(rows) + ("\n" if rows else ""), encoding="ascii", errors="replace")
 
 
+def save_latest_route(directory, route_path, name):
+	source = directory / "captures.txt"
+	if not source.exists():
+		raise FileNotFoundError("captures.txt not found")
+	dest = Path("exports") / (Path(name).stem + ".json")
+	dest.parent.mkdir(parents=True, exist_ok=True)
+	if dest.exists():
+		raise FileExistsError(f"{dest.name} already exists")
+	data = route_from_capture_log(source.read_text(encoding="utf8"))
+	with dest.open("x", encoding="utf8") as output:
+		output.write(json.dumps(data) + "\n")
+	_write_route_list(directory, route_path)
+	distance, gain = route_totals(data["path"])
+	kind = "closed" if data["loop"]["closed"] else "open"
+	return f"Saved route {dest.name} ({kind}) {distance / 1609.344:.2f} mi +{gain / 0.3048:.0f} ft gain"
+
+
 def process_ui_request(directory, route_path, points, *, riding=False, capture_only=False):
 	request = directory / "ui-request.txt"
 	if not request.exists():
-		return route_preview.process(directory, route_path, points, load_route, _route_library, riding=riding)
+		return route_preview.process(directory, route_path, points, load_route, _route_library, save_latest_route, riding=riding)
 	try:
 		row = request.read_text(encoding="ascii", errors="replace").strip()
 	except OSError as error:
@@ -600,20 +617,7 @@ def process_ui_request(directory, route_path, points, *, riding=False, capture_o
 			shutil.copy2(source, dest)
 			_write_ui_status(directory, "ok", f"Saved capture {dest.name}")
 		elif command == "save_route":
-			source = directory / "captures.txt"
-			if not source.exists():
-				raise FileNotFoundError("captures.txt not found")
-			dest = Path("exports") / (Path(name).stem + ".json")
-			dest.parent.mkdir(parents=True, exist_ok=True)
-			if dest.exists():
-				raise FileExistsError(f"{dest.name} already exists")
-			data = route_from_capture_log(source.read_text(encoding="utf8"))
-			dest.write_text(json.dumps(data) + "\n", encoding="utf8")
-			_write_route_list(directory, route_path)
-			distance, gain = route_totals(data["path"])
-			kind = "closed" if data["loop"]["closed"] else "open"
-			_write_ui_status(directory, "ok",
-				f"Saved route {dest.name} ({kind}) {distance / 1609.344:.2f} mi +{gain / 0.3048:.0f} ft gain")
+			_write_ui_status(directory, "ok", save_latest_route(directory, route_path, name))
 		elif command == "load_route":
 			target = _resolve_load_path(name, route_path)
 			if riding:
@@ -932,7 +936,7 @@ def corner_limits(points):
 		# Smoothly lower the target between 4.5 and 5.5 degrees per metre.
 		severity = clamp(math.degrees(curvature) - 4.5, 0.0, 1.0)
 		limits[i] -= severity * (MAX_RIDE_SPEED_MPS - 17 * 0.44704)
-	# v² = exit_speed² + 2 * deceleration * distance. Allow 1.35 m/s².
+	# vÂ² = exit_speedÂ² + 2 * deceleration * distance. Allow 1.35 m/sÂ².
 	for i in range(len(limits) - 2, -1, -1):
 		limits[i] = min(limits[i], math.sqrt(limits[i+1] ** 2 + 2 * 1.35))
 	for i in range(1, len(limits)):

@@ -58,7 +58,7 @@ A stationary zero counts during an active climb. Missing power or an explicit st
 With the CET overlay open, **CyberCyclePose** now shows a `CyberCycle / Route library` panel. It sends helper requests through `ui-request.txt` and reads helper status from `ui-status.txt`.
 
 - **Save capture** copies the current `captures.txt` to `exports/<name>.txt`.
-- **Save route from latest capture** converts the latest valid capture segment to `exports/<name>.json` using the existing distance-sampled V1 format.
+- **Save route from latest capture** lives in the parked F7 picker. Stop capture and the trial, close CET and press Up from the first route to type. Backspace deletes. Enter reviews and Enter again saves. Esc cancels. On controller use left/right to choose a character, A to add, LB to delete, Y to review and A to save. Press R or Y after success to refresh. Save Ride and History use F8.
 - Route save now applies the gentle smoothing pass before export.
 - If the route finish is within 6 m of the start, save attempts loop closure so the final point matches the start while preserving V1 spacing checks.
 - **Load route** loads a named route for the next toggle without restarting the helper.

@@ -30,6 +30,25 @@ class SelectorTest(unittest.TestCase):
 		self.assertTrue(self.reply[0].startswith("42 "))
 		return result
 
+	def test_save_latest_while_parked(self):
+		with patch.object(route_trial, "Path", side_effect=lambda name: self.directory / name):
+			self.send("save Bridge")
+			self.assertIn("captures.txt not found", self.reply[0])
+			(self.directory / "captures.txt").write_text("".join(
+				f"CCPose {i/10} {i*6} 0 0 1 0 0\n" for i in range(3)))
+			self.send("save ../other")
+			self.assertIn("Invalid route name", self.reply[0])
+			self.send("save Bridge", riding=True)
+			self.assertIn("End the route trial", self.reply[0])
+			self.assertEqual(self.send("save Bridge-1", current=False), (None, self.road))
+			self.assertIn("42 saved Saved route Bridge-1.json", self.reply[0])
+			dest = self.directory / "exports" / "Bridge-1.json"
+			self.assertTrue(json.loads(dest.read_text())["path"])
+			self.send("save Bridge-1")
+			self.assertIn("already exists", self.reply[0])
+			self.assertEqual(self.send("save Hill"), (self.original, self.road))
+			self.assertIn("42 saved Saved route Hill.json", self.reply[0])
+
 	def test_browse_then_confirm(self):
 		self.assertEqual(self.send("browse"), (self.original, self.road))
 		self.assertEqual(self.reply[0], "42 ride 2")

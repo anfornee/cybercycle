@@ -46,7 +46,7 @@ def folders(current):
 	return ([current.parent] if current else []) + [Path("exports"), Path("local-data")]
 
 
-def process(directory, current, points, load, library, *, riding=False):
+def process(directory, current, points, load, library, save_route, *, riding=False):
 	request = directory / "selector-request.txt"
 	try:
 		stamp = request.stat().st_mtime
@@ -71,6 +71,11 @@ def process(directory, current, points, load, library, *, riding=False):
 			mode = "ride" if current else "capture"
 			rows = [preview_row(file, path, mode) for file, path in library(current)]
 			respond(directory, "\n".join([f"{token} {mode} {len(rows)}", *rows]))
+		elif action == "save" and len(parts) == 3:
+			if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,79}", parts[2]):
+				raise ValueError("Invalid route name")
+			result = save_route(directory, current, parts[2])
+			respond(directory, f"{token} saved {result}")
 		elif action == "select" and len(parts) == 4:
 			mode = "ride" if current else "capture"
 			key, name = parts[2:]

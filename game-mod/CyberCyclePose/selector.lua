@@ -4,6 +4,7 @@ local sequence = 0
 local miles, feet = 1609.344, 0.3048
 
 local function request(action)
+	browser.pendingSave = action:match("^save ") ~= nil
 	sequence = sequence + 1
 	local token = os.date("%Y%m%d%H%M%S") .. tostring(sequence)
 	local file = io.open("selector-request.txt", "w")
@@ -18,7 +19,7 @@ local function request(action)
 		return
 	end
 	browser.token, browser.age, browser.poll = token, 0, 0
-	browser.message = action == "browse" and "Reading route library..." or "Waiting for route confirmation..."
+	browser.message = browser.pendingSave and "Saving route..." or (action == "browse" and "Reading route library..." or "Waiting for route confirmation...")
 end
 
 local function decode(row)
@@ -62,6 +63,8 @@ local function readReply()
 		else
 			browser.message = "Preview only   /   Route trial stays off"
 		end
+	elseif kind == "saved" then
+		browser.message = detail .. "   /   Y or R to refresh routes"
 	elseif kind == "ok" then
 		browser.message = (browser.mode == "ride" and "Loaded  /  " or "Validated in capture only  /  ") .. detail
 	else
@@ -132,12 +135,16 @@ local function title(name, limit)
 	return #stem > limit and stem:sub(1,limit-3) .. "..." or stem
 end
 
+local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
+
 local function render(view)
 	view:ResetPage()
 	view:Label(70,48,48,"CYBERCYCLE    //    ROUTE LIBRARY",1)
 	view:Label(1500,62,26,browser.mode == "ride" and "PARKED    /    FULL RIDE" or "PARKED    /    CAPTURE ONLY",2)
 	view:Box(70,116,1776,3,1)
-	view:Label(70,154,26,"SAVED ROUTES    /    " .. #browser.rows,4)
+	local saving = browser.index == 0
+	view:Box(70,130,408,62,saving and 1 or 7)
+	view:Label(87,143,24,"+ SAVE ROUTE FROM LATEST CAPTURE",saving and 0 or 3)
 	local first = math.max(1,math.min(browser.index-3,#browser.rows-6))
 	for i=first,math.min(first+6,#browser.rows) do
 		local row, y = browser.rows[i], 202 + (i-first)*96
@@ -147,7 +154,14 @@ local function render(view)
 		view:Label(87,y+46,23,string.format("%.2f MI    +%.0f FT",row.distance/miles,row.gain/feet),focus and 0 or 4)
 	end
 	local route = browser.rows[browser.index]
-	if route then
+	if saving then
+		view:Label(520,160,44,"SAVE ROUTE FROM LATEST CAPTURE",3)
+		view:Label(520,248,26,"Latest valid capture segment   /   Saved locally in exports   /   Current route stays selected",4)
+		view:Label(520,350,26,"ROUTE NAME",1)
+		view:Label(520,404,40,browser.draft .. (browser.confirm and ".json" or "_"),3)
+		view:Label(520,506,25,"Type a name. Spaces become hyphens. Backspace deletes. Up to 40 characters.",4)
+		view:Label(520,562,25,"LEFT / RIGHT   [ " .. alphabet:sub(browser.letter,browser.letter) .. " ]     A   Add     LB   Delete     Y   Review",4)
+	elseif route then
 		view:Label(520,139,53,title(route.name,39),3)
 		view:Label(520,227,25,"DISTANCE",4)
 		view:Label(950,227,25,"ELEVATION GAIN",4)
@@ -163,14 +177,20 @@ local function render(view)
 		view:Label(520,345,29,"Start Capture only or Full ride, then press Y / R to refresh.",4)
 	end
 	view:Box(70,960,1776,2,1)
-	view:Label(70,985,25,"UP / DOWN    ROUTE     LEFT / RIGHT    PROFILE     LB / RB    SKIP     Y    REFRESH     B    BACK",4)
-	view:Box(1450,979,396,62,2)
-	view:Label(1470,989,29,browser.mode == "ride" and "A   /   LOAD ROUTE" or "A   /   VALIDATE ROUTE",0)
+	if saving then
+		view:Label(70,985,25,"ESC / B    CANCEL",4)
+		view:Label(1450,989,29,browser.confirm and "A / ENTER   SAVE" or "Y / ENTER   REVIEW",2)
+	else
+		view:Label(70,985,25,"UP / DOWN   ROUTE     LEFT / RIGHT   PROFILE     LB / RB   SKIP     Y / R   REFRESH     B   BACK",4)
+		view:Box(1450,979,396,62,2)
+		view:Label(1470,989,29,browser.mode == "ride" and "A   /   LOAD ROUTE" or "A   /   VALIDATE ROUTE",0)
+	end
 	browser.lastStatus = nil
 	browser.dirty = false
 end
 
 local function open()
+	browser.index = 1
 	browser.rows, browser.index, browser.dirty = {}, 1, true
 	browser.active, browser.confirm = true, false
 	browser.tap = 0
@@ -178,7 +198,44 @@ local function open()
 	request("browse")
 end
 
+local function editRoute(view, command)
+	if command == "back" or command == "down" then
+		view:SetNameInput(false)
+		browser.index, browser.confirm = 1, false
+		browser.message = "Route save cancelled"
+	elseif browser.confirm then
+		if command ~= "done" and command ~= "accept" then return end
+		view:SetNameInput(false)
+		browser.index, browser.confirm = 1, false
+		request("save " .. browser.draft)
+	elseif command == "done" or command == "refresh" then
+		if browser.draft == "" then
+			browser.message = "Enter a route name first"
+		else
+			browser.confirm = true
+			browser.message = "Save " .. browser.draft .. ".json?    ENTER / A   SAVE     ESC / B   CANCEL"
+		end
+	elseif command == "left" or command == "right" then
+		browser.letter = (browser.letter-1+(command=="left" and -1 or 1))%#alphabet+1
+	elseif command == "prev" then
+		browser.draft = browser.draft:sub(1,-2)
+	else
+		local char = command:match("^upper:(.)$") or (command:match("^type:(.)$") or ""):lower()
+		if command == "accept" then char = alphabet:sub(browser.letter,browser.letter) end
+		if char == " " then char = "-" end
+		if #browser.draft < 40 and char:match("^[A-Za-z0-9_-]$") then
+			browser.draft = browser.draft .. char
+			browser.message = "Enter to review   /   Esc to cancel"
+		end
+	end
+	browser.dirty = true
+end
+
 local function handle(view, command)
+	if browser.index == 0 then
+		if command ~= "" then editRoute(view, command) end
+		return
+	end
 	local row = browser.rows[browser.index]
 	if command == "back" then
 		view:Close()
@@ -187,6 +244,13 @@ local function handle(view, command)
 	end
 	if browser.token then return end
 	if command == "refresh" then open() return end
+	if command == "up" and browser.index == 1 and browser.mode and not browser.confirm then
+		view:SetNameInput(true)
+		browser.index, browser.draft, browser.letter = 0, "", 1
+		browser.dirty, browser.confirm = true, false
+		browser.message = "Enter to review   /   Esc to cancel"
+		return
+	end
 	if not row or command == "" then return end
 	if command == "accept" then
 		if browser.confirm then
@@ -217,7 +281,6 @@ local function handle(view, command)
 end
 
 -- Ride pages share the parked library popup and its topmost input gate.
-local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -"
 local function resetRide()
 	browser.choice, browser.letter, browser.name, browser.original = 1, 1, "", nil
 	browser.question, browser.waiting, browser.note = nil, nil, nil
@@ -484,7 +547,7 @@ local function tick(dt, parked, notify)
 			readReply()
 		end
 		if browser.token and browser.age > 6 then
-			browser.message = "No reply - start the updated helper and refresh"
+			browser.message = browser.pendingSave and "No reply - refresh and check routes before retrying" or "No reply - start the updated helper and refresh"
 			browser.token = nil
 			browser.rows, browser.dirty = {}, true
 		end
