@@ -73,4 +73,6 @@ The helper must be running for save, load, refresh and lap requests. Wait for ac
 
 If `local-data/6th-street.json` exists, the picker preselects it even when exports contains other courses. Otherwise browse for a saved JSON route. With an empty library, start Capture only and follow the [capture steps](#capture-only) before switching modes. The route stays private.
 
-Open F7 with the helper running while parked after capture stops. Press Up from the first route, type a name (1-40 characters, start with a letter or digit, spaces become hyphens), then Enter twice to review and save. R refreshes the list. Saving creates a local JSON without loading it. Raw Save capture remains in CET.
+Open F7 with the helper running while parked after capture stops. Press Up from the first route, type a name (1-40 characters, start with a letter or digit, spaces become hyphens), then Enter twice to review and save. The picker refreshes automatically and highlights the saved route. R retries refresh. Saving creates a local JSON without loading it. Raw Save capture remains in CET.
+
+If F7 reports `Invalid selector request` after a picker update, restart the route helper while parked. CET reload only updates Lua. Check the list before retrying. A gap or tight reversal is a capture validation error. Inspect the indicated location or record a fresh segment. The picker scans the current route folder, exports and local-data without descending into archives.

@@ -614,3 +614,9 @@ The rider accepted the bottom panel and confirmed the left Route stack after rel
 ### Parked route save
 
 Python -B unittest discovery with route*test.py passed 54 tests in a temporary source copy. Synthetic captures covered missing data, invalid names, active trial refusal, capture-only and full mode, duplicate protection and preserving the loaded path. Mock Lua 5.1 picker commands covered empty library, keyboard case, space conversion, deletion, cancel, review, save reply, refresh and controller entry. Discard temporary requests and exports. Verify F7 focus and route preview in game after updating Pose and restarting the helper.
+
+The rider confirmed keyboard naming and saving but reported a stale list. Mock Lua 5.1 save replies now trigger browse in capture and ride modes. Synthetic previews selected the second of two routes and the only route respectively without issuing select. See the subsequent live check below.
+
+### Live F7 save and refresh
+
+With the updated Pose picker installed, keyboard entry worked. The helper replied Invalid selector request before restart. After restarting it, a capture failed validation with Gap or tight reversal near 228. A subsequent save succeeded. The active library grew from two valid routes to three, the selector returned capture 3 and the rider confirmed the new preview looked good. This verifies Capture Only save and automatic refresh. Full Ride refresh and controller naming remain live checks. Private captures and JSON stay local.

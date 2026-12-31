@@ -277,3 +277,7 @@ The rider screenshot showed Route overlapping the objective beneath the minimap.
 Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.
 
 [Parked route save](../experiments/PHASE1.md#parked-route-save) exercised the selector with mocked commands and synthetic capture segments. Game input focus remains a live check.
+
+The [parked save check](../experiments/PHASE1.md#parked-route-save) exposed a manual refresh step after successful keyboard entry. The picker previously showed a hint without requesting new rows.
+
+[Live F7 verification](../experiments/PHASE1.md#live-f7-save-and-refresh) confirmed that the updated helper accepted save requests after restart and returned three Capture Only previews after a successful save.

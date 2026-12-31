@@ -4,7 +4,8 @@ local sequence = 0
 local miles, feet = 1609.344, 0.3048
 
 local function request(action)
-	browser.pendingSave = action:match("^save ") ~= nil
+	browser.pendingSave = action:match("^save (.+)$")
+	if action ~= "browse" then browser.savedName = nil end
 	sequence = sequence + 1
 	local token = os.date("%Y%m%d%H%M%S") .. tostring(sequence)
 	local file = io.open("selector-request.txt", "w")
@@ -19,7 +20,13 @@ local function request(action)
 		return
 	end
 	browser.token, browser.age, browser.poll = token, 0, 0
-	browser.message = browser.pendingSave and "Saving route..." or (action == "browse" and "Reading route library..." or "Waiting for route confirmation...")
+	if browser.pendingSave then
+		browser.message = "Saving route..."
+	elseif browser.savedName then
+		browser.message = "Saved " .. browser.savedName .. "   /   Refreshing routes..."
+	else
+		browser.message = action == "browse" and "Reading route library..." or "Waiting for route confirmation..."
+	end
 end
 
 local function decode(row)
@@ -58,13 +65,25 @@ local function readReply()
 		if #rows ~= tonumber(detail) then
 			browser.message = "Incomplete library - refresh"
 			browser.rows = {}
+		elseif browser.savedName then
+			browser.message = "Saved " .. browser.savedName .. " but missing from preview   /   R or Y to refresh"
+			for i, row in ipairs(rows) do
+				if row.name == browser.savedName then
+					browser.index = i
+					browser.message = "Saved " .. row.name .. "   /   Preview only"
+					break
+				end
+			end
 		elseif #rows == 0 then
 			browser.message = "No valid courses found. Save a route and refresh."
 		else
 			browser.message = "Preview only   /   Route trial stays off"
 		end
-	elseif kind == "saved" then
-		browser.message = detail .. "   /   Y or R to refresh routes"
+	elseif kind == "saved" and browser.pendingSave then
+		file:close()
+		browser.savedName = browser.pendingSave .. ".json"
+		request("browse")
+		return
 	elseif kind == "ok" then
 		browser.message = (browser.mode == "ride" and "Loaded  /  " or "Validated in capture only  /  ") .. detail
 	else
@@ -190,7 +209,7 @@ local function render(view)
 end
 
 local function open()
-	browser.index = 1
+	browser.savedName = nil
 	browser.rows, browser.index, browser.dirty = {}, 1, true
 	browser.active, browser.confirm = true, false
 	browser.tap = 0
@@ -547,9 +566,15 @@ local function tick(dt, parked, notify)
 			readReply()
 		end
 		if browser.token and browser.age > 6 then
-			browser.message = browser.pendingSave and "No reply - refresh and check routes before retrying" or "No reply - start the updated helper and refresh"
+			if browser.savedName then
+				browser.message = "Route saved - refresh timed out. Press R or Y to retry refresh."
+			elseif browser.pendingSave then
+				browser.message = "No reply - refresh and check routes before retrying"
+			else
+				browser.message = "No reply - start the updated helper and refresh"
+				browser.rows, browser.dirty = {}, true
+			end
 			browser.token = nil
-			browser.rows, browser.dirty = {}, true
 		end
 	end
 	if not browser.saving and browser.dirty then render(view) end
