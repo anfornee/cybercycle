@@ -5,6 +5,16 @@ import json
 import math
 import time
 import uuid
+import threading
+
+
+# The script and history worker must use the same panel lock.
+if __name__ == "__main__":
+	import sys
+	sys.modules["ride_fit"] = sys.modules[__name__]
+
+panel_lock = threading.RLock()
+pending_result = None
 
 
 def virtual_position(x, y):
@@ -176,7 +186,8 @@ class Recorder:
 				else:
 					mode = "completed" if self.reason == "Route complete" else "partial"
 					self.path.with_suffix(".end").write_text(mode)
-					notify(pose, f"working {key} Saving FIT...")
+					status = "Saving and checking FIT..." if command[1] == "upload" else "Saving and checking FIT... | Tudo upload not requested"
+					finish_status(pose, self.path, status, start=True)
 					self.__init__(self.folder, self.points, self.route)
 					(pose / "finish-job.txt").write_text(f"{key} {command[1]}!")
 					return
@@ -189,7 +200,45 @@ class Recorder:
 			self.shown = line
 
 
+def finish_status(pose, source, message, start=False):
+	"""Keep the latest finish result even when CET cannot read the live file."""
+	with panel_lock:
+		state = source.parent / "last-finish.txt"
+		key = source.stem
+		if not start and (not state.exists() or not state.read_text().startswith(key + " ")):
+			return
+		tmp = state.with_suffix(".tmp")
+		tmp.write_text(key + " " + message)
+		tmp.replace(state)
+		global pending_result
+		pending_result = (key, message, start)
+		retry_panel(pose)
+
+
+def retry_panel(pose):
+	global pending_result
+	with panel_lock:
+		if pending_result is None:
+			return
+		key, message, start = pending_result
+		panel = pose / "finish.txt"
+		try:
+			if start or not panel.exists() or panel.read_text().startswith((f"result {key} ", f"working {key} ")):
+				write_panel(pose, f"result {key} {message}")
+			pending_result = None
+		except OSError:
+			# A busy CET file must not abort a save or an explicit upload.
+			pass
+
+
 def notify(pose, line):
+	global pending_result
+	with panel_lock:
+		write_panel(pose, line)
+		pending_result = None
+
+
+def write_panel(pose, line):
 	tmp = pose / "finish.tmp"
 	tmp.write_text(line + chr(10), encoding="utf8")
 	tmp.replace(pose / "finish.txt")
@@ -197,7 +246,6 @@ def notify(pose, line):
 def observe(pose, hud, recorder):
 	"""Watch the local HUD and steering status without issuing game commands."""
 	panel = pose / "finish.txt"
-	panel.unlink(missing_ok=True)
 	(pose / "save-fit.txt").unlink(missing_ok=True)
 	started = time.time()
 	last_seq = None
@@ -238,7 +286,8 @@ def observe(pose, hud, recorder):
 					last_seq = v[0]
 					if v[4] != "--" or ("Waiting for QZ power" in row and recorder.position is not None):
 						if recorder.position is None:
-							panel.unlink(missing_ok=True)
+							with panel_lock:
+								panel.unlink(missing_ok=True)
 							recorder.shown = None
 						def read(i):
 							return None if v[i] == "--" else float(v[i])
@@ -271,14 +320,15 @@ if __name__ == "__main__":
 	if args.recover:
 		print(export(args.recover))
 	else:
-		from ride_history import serve
+		from ride_history import serve, restore_finish
 		if args.history and args.pose:
+			restore_finish(args.pose, args.folder)
 			serve(args.pose, args.folder)
 		if not all((args.pose, args.hud, args.route)):
 			parser.error("Supply --pose, --hud and --route")
 		args.folder.mkdir(parents=True, exist_ok=True)
 		points = json.loads(args.route.read_text())["path"]
-		import threading
+		restore_finish(args.pose, args.folder)
 		recorder = Recorder(args.folder, points, args.route.stem)
 		threading.Thread(target=serve, args=(args.pose, args.folder, recorder), daemon=True).start()
 		observe(args.pose, args.hud, recorder)

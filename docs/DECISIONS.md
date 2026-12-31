@@ -229,3 +229,7 @@ Keep the rider-approved controller selector and guidance row. Track in-session r
 ## Route start travel and waypoint
 
 Defer automatic travel and waypoint guidance at the rider’s request. Keep route loading separate from movement. Any future travel action requires explicit rider confirmation.
+
+## 2026-12-31 Ride save status
+
+Keep the latest finish result beside private rides. Restore from verified FIT and receipt evidence without replaying uploads. The existing CET panel reads the same single-line protocol.

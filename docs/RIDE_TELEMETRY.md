@@ -20,6 +20,8 @@ Private journals and FIT files stay in local-data/rides. After interruption, run
 
 The FIT represents virtual cycling. Distance uses positive sampled route progress from the first recorded sample, altitude uses route height, speed uses the HUD motorcycle reading. Grade is effective grade. QZ supplies power and RPM. Omit unavailable metrics and physical load. See virtual coordinates below. Gaps over two seconds split timer segments. Local save needs no account. Manual Tudo upload uses the existing signed-in Rides page. Direct transfer uses the paired importer below.
 
+The finish panel restores the latest save from private local-data/rides/last-finish.txt on helper startup. It checks the FIT and receipt locally. A timeout or interrupted upload leaves Tudo acceptance unconfirmed. Check the paired account before explicitly retrying with the same FIT. Restarting never resends the request. History retains earlier rides.
+
 ## Night City virtual GPS
 
 Keep a single FIT file. Identify CyberCycle by FILE_ID product_name CyberCycle and SESSION cycling / virtual_activity. Use the captured in-game pose for the recorded path, including any deviation. If the pose is missing or stale, omit that position. Existing coordinate-free journals remain readable. Sharing FIT now shares the virtual route.

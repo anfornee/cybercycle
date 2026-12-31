@@ -57,6 +57,42 @@ class HistoryTest(unittest.TestCase):
 		action(path, "upload", self.messages.append)
 		self.assertEqual(send.call_count, 2)
 
+	@patch("experiments.ride_history.upload")
+	def test_restore_finish_without_replaying_jobs(self, send):
+		from experiments.ride_fit import finish_status
+		from experiments.ride_history import restore_finish
+		path = self.ride(False)
+		panel = self.root / "finish.txt"
+
+		def show(message):
+			finish_status(self.root, path, message)
+
+		def restart(expected):
+			panel.write_text("stale")
+			restore_finish(self.root, self.folder)
+			self.assertIn(expected, panel.read_text())
+
+		restart("Export failed")
+		from experiments.ride_fit import retry_panel
+		with patch("experiments.ride_fit.write_panel", side_effect=PermissionError()):
+			action(path, "local", show)
+		retry_panel(self.root)
+		self.assertIn("FIT saved locally", panel.read_text())
+		restart("FIT saved locally | Tudo upload not requested")
+		show("FIT saved locally | Uploading to Tudo...")
+		restart("unconfirmed")
+		send.assert_not_called()
+		send.side_effect = [TimeoutError(), "https://example.org/rides/123"]
+		action(path, "upload", show)
+		restart("Tudo unconfirmed (TimeoutError)")
+		action(path, "upload", show)
+		restart("Tudo uploaded")
+		self.assertEqual(send.call_count, 2)
+		newer = self.ride(False)
+		show("Late result")
+		self.assertIn(newer.stem, panel.read_text())
+		restart("Export failed")
+
 	def test_legacy_and_bad_original(self):
 		capture = self.root / "old-captures.txt"
 		capture.write_text("CCPose 2.5 unmounted")

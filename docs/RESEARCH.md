@@ -249,3 +249,7 @@ Rider confirmed the parked library and integrated ride messages work in game. Th
 ## Route start travel and waypoint
 
 The [parked checks](../experiments/PHASE1.md#route-start-travel-and-waypoint) distinguish a successful nearby move from cross-map recall. A matching vehicle record did not guarantee the same entity or the requested heading. The cause of the missing minimap marker remains unknown.
+
+## 2026-12-31 Ride save status
+
+The first full ride left a verified FIT and an upload marker while the panel showed save progress. The marker precedes the request. Offline restart coverage in tests/ride_history_test.py exercises interrupted saves, timeouts and receipt recovery with mocked uploads.

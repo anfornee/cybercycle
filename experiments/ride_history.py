@@ -12,9 +12,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 if __package__:
-	from .ride_fit import export, verify, notify, save_verified, virtual_position
+	from .ride_fit import export, verify, retry_panel, finish_status, save_verified, virtual_position
 else:
-	from ride_fit import export, verify, notify, save_verified, virtual_position
+	from ride_fit import export, verify, retry_panel, finish_status, save_verified, virtual_position
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -185,7 +185,7 @@ def summary(path):
 	if fit.exists():
 		status = "FIT on disk"
 		if fit.with_suffix(".failed").exists():
-			status = "upload failed - retry"
+			status = "upload unconfirmed - retry"
 		if fit.with_suffix(".receipt").exists():
 			status = "uploaded"
 	elif state == "legacy":
@@ -256,7 +256,7 @@ def action(source, command, show):
 					info += " | Missing: " + ", ".join(missing)
 			show(str(source) + " | " + info)
 		return
-	show("Saving and checking FIT...")
+	show("Saving and checking FIT..." + (" | Tudo upload not requested" if command == "local" else ""))
 	try:
 		if not fit.exists():
 			if receipt.exists():
@@ -271,25 +271,64 @@ def action(source, command, show):
 		show(f"Export failed - check source and SDK | {source}")
 		return
 	if receipt.exists():
-		show(f"Uploaded | {fit} | {receipt.read_text()}")
+		show(f"FIT saved locally | Tudo uploaded | {fit}")
 	elif command == "upload":
 		failure = fit.with_suffix(".failed")
-		failure.touch()
-		show(f"Uploading... | {fit}")
+		try:
+			failure.touch()
+		except OSError:
+			show("FIT saved locally | Tudo not attempted - cannot mark upload, retry")
+			return
+		show(f"FIT saved locally | Uploading to Tudo... | {fit}")
 		try:
 			link = upload(data)
-			publish(receipt, link)
-			failure.unlink(missing_ok=True)
 		except HTTPError as error:
-			show(f"Upload failed HTTP {error.code} - retry | {fit}")
+			show(f"FIT saved locally | Tudo HTTP {error.code} - retry | {fit}")
 		except KeyError:
-			show(f"Check Tudo pairing - retry | {fit}")
-		except Exception:
-			show(f"Check connection or pairing - retry | {fit}")
+			show(f"FIT saved locally | Check Tudo pairing - retry | {fit}")
+		except Exception as error:
+			show(f"FIT saved locally | Tudo unconfirmed ({type(error).__name__}) - check Tudo before retry | {fit}")
 		else:
-			show(f"Uploaded | {fit} | {link}")
+			try:
+				publish(receipt, link)
+			except OSError:
+				show("FIT saved locally | Tudo confirmed, local receipt missing - check Tudo")
+				return
+			show(f"FIT saved locally | Tudo uploaded | {fit} | {link}")
+			try:
+				failure.unlink(missing_ok=True)
+			except OSError:
+				print("Could not clear upload marker", flush=True)
 	else:
-		show(f"Saved | {fit}")
+		show(f"FIT saved locally | Tudo upload not requested | {fit}")
+
+
+def restore_finish(pose, folder):
+	"""Reconcile the last request locally. Never replay a network job."""
+	panel = pose / "finish.txt"
+	panel.unlink(missing_ok=True)
+	state = folder / "last-finish.txt"
+	if not state.exists():
+		return
+	key, space, message = state.read_text().partition(" ")
+	if not space or not re.fullmatch(r"[\w-]+", key):
+		return
+	source = folder / (key + ".jsonl")
+	fit = source.with_suffix(".fit")
+	try:
+		verify(fit.read_bytes())
+	except Exception:
+		message = "Export failed - FIT missing or invalid, check History"
+	else:
+		if fit.with_suffix(".receipt").exists():
+			message = "FIT saved locally | Tudo uploaded"
+		elif "Tudo uploaded" in message:
+			message = "FIT saved locally | Tudo receipt missing - check Tudo before retry"
+		elif "upload not requested" in message and not fit.with_suffix(".failed").exists():
+			message = "FIT saved locally | Tudo upload not requested"
+		elif "Uploading to Tudo" in message or "Saving and checking" in message or "Export failed" in message:
+			message = "FIT saved locally | Tudo unconfirmed - check Tudo before retry"
+	finish_status(pose, source, message)
 
 
 def serve(pose, folder, recorder=None):
@@ -302,6 +341,7 @@ def serve(pose, folder, recorder=None):
 		job.unlink(missing_ok=True)
 	while True:
 		try:
+			retry_panel(pose)
 			if time.monotonic() >= refresh:
 				items = catalog(folder)
 				lines = [key + " " + label.replace("\n", " ") for key, (_, label) in items.items()]
@@ -322,12 +362,14 @@ def serve(pose, folder, recorder=None):
 					if source.parent != folder or not source.with_suffix(".end").exists():
 						continue
 					def show(message):
-						notify(pose, f"result {key} {message}")
+						finish_status(pose, source, message)
 				else:
 					source, label = items[key]
 					if "summary only" in label or "unreadable" in label:
 						command = "view"
 					def show(message):
+						if command != "view" and source.parent == folder:
+							finish_status(pose, source, message)
 						publish(pose / "history-result.txt", key + " " + message)
 				if recorder and recorder.path and source == recorder.path.resolve():
 					show("End ride in finish panel first")
@@ -335,7 +377,7 @@ def serve(pose, folder, recorder=None):
 				try:
 					action(source, command, show)
 				except Exception:
-					show(f"Could not read ride - retry | {source}")
+					show(f"Could not confirm save or upload - check History | {source}")
 				refresh = 0
 		except Exception as error:
 			print("History bridge:", type(error).__name__, flush=True)
