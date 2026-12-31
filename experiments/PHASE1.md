@@ -580,3 +580,7 @@ Windows, CET with the native selector and integrated guidance installed. The rid
 ## Route start travel and waypoint
 
 Rider-reported tests on Windows with CET and an owned motorcycle. The nearby mounted move passed with the camera following and the requested heading. After distant recall the vehicle record matched but the entity changed. After remount the heading was about 170° from the target. The rider reported that the fallback waypoint command worked in CET but no marker appeared on the minimap. End-to-end travel and visible guidance remain unverified. Follow-up probe versions and cleanup were not recorded.
+
+### Full ride picker after restart
+
+Python 3.14.0 on Windows. Run python -B -m unittest discover -s tests -p ride_launcher_test.py. Mock dialogs and game discovery. Expected and observed the legacy fallback and exact selected path with duplicate filenames. Temporary files auto-clean. Native dialog and live startup remain unverified.

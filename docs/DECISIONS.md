@@ -233,3 +233,7 @@ Defer automatic travel and waypoint guidance at the rider’s request. Keep rout
 ## 2026-12-31 Ride save status
 
 Keep the latest finish result beside private rides. Restore from verified FIT and receipt evidence without replaying uploads. The existing CET panel reads the same single-line protocol.
+
+### Full ride picker after restart
+
+Start Full ride in exports to match the save destination. Keep native file browsing for older routes.

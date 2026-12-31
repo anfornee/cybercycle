@@ -253,3 +253,7 @@ The [parked checks](../experiments/PHASE1.md#route-start-travel-and-waypoint) di
 ## 2026-12-31 Ride save status
 
 The first full ride left a verified FIT and an upload marker while the panel showed save progress. The marker precedes the request. Offline restart coverage in tests/ride_history_test.py exercises interrupted saves, timeouts and receipt recovery with mocked uploads.
+
+### Full ride picker after restart
+
+In experiments/route_trial.py, save_route writes exports. route_preview.folders(None) searches exports before local-data. Reproduce with python -B -m unittest discover -s tests -p ride_launcher_test.py.

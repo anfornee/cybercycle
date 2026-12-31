@@ -2,6 +2,26 @@
 
 **Milestone 1 complete by rider sign-off.** Both recent 6th Street finishes were hands-free. The rider accepted the three-ride gate. [Evidence and next loop](../experiments/PHASE1.md#6th-street-sign-off-and-next-loop)
 
+## First full ride follow-up
+
+The rider completed the first full ride across several captures and reported good ride data overall. The first capture saved and exported to Tudo. On the first premature stop, a steering correction took a turn too tightly, sent the motorcycle into a divider and pushed it off the recorded line.
+
+The rider got back on course and started a fresh capture, but resistance stayed off. Recovery required restarting the helper and reloading the route. The helper showed a stale route location while the in-game route finder was current. The rider chose a different route in the helper, then loaded the intended route in game. Several more stops and restarts followed. The rider attributed most of those to route overlaps. The final capture stayed at **Saving and checking .fit**.
+
+### Investigation order
+
+1. **Last capture and FIT export.** Establish whether the final capture is intact, whether a local FIT was written and validated, and whether Tudo received it. Compare with the successful first capture. Check whether the operation stalled or only the status display stopped updating. Preserve the original and avoid duplicate uploads. Show which step failed and how to retry.
+2. **Helper route picker.** Compare the helper’s stale route location with the current in-game finder. After a helper restart, verify the rider can select the latest saved route directly without picking a placeholder and reloading in game.
+3. **Resistance recovery.** A new capture worked after the divider strike, but resistance stayed off. Trace the first fault and verify deliberate parked rearming under the hardware gate below.
+
+### Other ride findings and requests
+
+- **Steering and overlaps.** Review the tight correction into a divider separately from the later stops at overlapping route sections. Check that the follower stays on the intended leg through crossings. When recording, stay near the road centre and take wider turns clear of curbs and obstacles.
+- **Ride saving.** Move save, FIT export and optional Tudo upload from CET into a controller-friendly in-game modal styled like the route finder. Accept a valid custom name, explain invalid input and use the default for a blank name.
+- **Road visibility.** Move the central metrics panel to the bottom and reduce its height slightly. Hide continuous alignment by default and offer a helper toggle for testing. Keep capture messages visible and show position or heading guidance whenever alignment blocks a start.
+
+## Milestone status
+
 **Milestone 2 is open.** The rider completed the switchbacks descent with corner-speed preview. A moving start rejection disabled resistance before that run. The retry fix passed offline tests. Physical reset, fault handling and rearming still need verification.
 
 **Resistance recovery remains open.** The rider still reports **RES OFF** with no way to rearm in-session. For now, park, end the trial and capture, check physical load, then restart the full ride helper and explicitly arm again. Switching routes cannot clear an existing fault. [Rider report](../experiments/PHASE1.md#parked-selector-and-hud-rider-review)
@@ -65,3 +85,7 @@ continuity. Gear and heart rate need actual sensor data.
 - **Parked route changes** · [Offline replay](../experiments/PHASE1.md#parked-switch-and-first-steering-row) preserved existing arming on a clean switch and accepted a steering row containing RES OFF. Check the remaining resistance issue under Milestone 2.
 - **Preview UI** · Rider confirmed the native selector works. Measure [long-course frame time](../experiments/PHASE1.md#parked-route-selector), check controller focus after closing and verify ultrawide layout.
 - **Travel to start and minimap waypoint · Deferred.** A nearby mounted move passed. After distant recall and remount, the bike faced about 170° off course. The waypoint command worked in CET but no marker appeared on the minimap. [Parked test results](../experiments/PHASE1.md#route-start-travel-and-waypoint)
+
+### Full ride picker after restart
+
+Offline picker regression passed for saved and legacy paths. Desktop restart confirmation remains open.

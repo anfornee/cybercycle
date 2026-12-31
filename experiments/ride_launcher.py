@@ -173,8 +173,11 @@ def main():
 		return capture_only()
 	load = check()
 	pid = game_pid()
+	directory = repo / "exports"
+	if not directory.is_dir():
+		directory = private
 	selected = filedialog.askopenfilename(parent=window, title="CyberCycle | Choose your sampled route",
-										initialdir=private, filetypes=[("Ride route", "*.json")])
+										initialdir=directory, filetypes=[("Ride route", "*.json")])
 	if not selected:
 		return
 	route = Path(selected)
