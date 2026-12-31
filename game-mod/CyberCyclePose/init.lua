@@ -13,6 +13,67 @@ end
 local elapsed = 0
 local nextSample = 0
 local samples = {}
+local capture = {}
+
+-- Mirror _capture_points and the elevation part of _distance_path.
+-- Only the final two metre samples can still change as the trace grows.
+function capture.reset()
+	capture.last = nil
+	capture.previous = nil
+	capture.stamp = nil
+	capture.distance = 0
+	capture.height = {}
+	capture.fixedGain = 0
+	capture.gain = 0
+	capture.problem = nil
+	capture.showHud = true
+end
+capture.reset()
+
+function capture.add(line)
+	local fields = {}
+	for value in line:gmatch("%S+") do table.insert(fields, value) end
+	local stamp = tonumber(fields[2])
+	if capture.stamp and stamp <= capture.stamp then capture.reset() end
+	capture.stamp = stamp
+	if capture.problem or fields[3] == "unmounted" or fields[3] == "no-player" then return end
+	for i = 3, 8 do
+		local value = tonumber(fields[i])
+		if not value or not (math.abs(value) < math.huge) then
+			capture.problem = "Invalid pose"
+			return
+		end
+		fields[i] = value
+	end
+	local x, y, z, fx, fy = unpack(fields, 3, 7)
+	if math.sqrt(fx*fx + fy*fy) < 0.1 then capture.problem = "Invalid heading" return end
+	local last = capture.last
+	capture.last = {x=x, y=y, z=z, t=stamp}
+	if not last then return end
+	local dx, dy = x-last.x, y-last.y
+	local step = math.sqrt(dx*dx + dy*dy)
+	if stamp-last.t > 0.5 or step > 10 then capture.problem = "Trace gap" return end
+	if step == 0 then return end
+	local start = capture.distance
+	capture.distance = start + step
+	local h = capture.height
+	for metre = #h, math.floor(capture.distance) do
+		local i = metre + 1
+		h[i] = last.z + (metre-start)/step * (z-last.z)
+		if i == 2 then
+			capture.fixedGain = math.max(0, h[2]-h[1])
+		elseif i >= 5 then
+			local smooth = (h[i-4] + 2*h[i-3] + 3*h[i-2] + 2*h[i-1] + h[i])/9
+			capture.fixedGain = capture.fixedGain + math.max(0, smooth-(capture.previous or h[2]))
+			capture.previous = smooth
+		end
+	end
+	capture.gain = capture.fixedGain
+	for i = math.max(3, #h-1), #h do
+		local before = i == #h-1 and capture.previous or h[i-1]
+		capture.gain = capture.gain + math.max(0, h[i]-before)
+	end
+end
 local driveSamples = {}
 local events = {}
 local queued = 0
@@ -99,7 +160,7 @@ local routeUi = {
 	captureName = "capture-" .. os.date("%Y%m%d-%H%M%S"),
 	routeName = "route-" .. os.date("%Y%m%d-%H%M%S"),
 	loadName = "",
-	status = "",
+	status = "Start the route helper to save or load",
 	laps = false,
 	lapCount = 1,
 	routes = {},
@@ -116,6 +177,11 @@ local function queueRouteRequest(command, name)
 		feedback("Pause route before loading")
 		return
 	end
+	if routeUi.waiting and routeUi.waiting < 3 then return end
+	-- Clear the old acknowledgement even when repeating an identical request.
+	local status = io.open("ui-status.txt", "w")
+	if not status then routeUi.status = "Route status unavailable" return end
+	status:close()
 	local file, reason = io.open("ui-request.txt", "w")
 	if not file then
 		feedback("Route UI unavailable")
@@ -129,6 +195,7 @@ local function queueRouteRequest(command, name)
 		print("CCPose route request failed: " .. tostring(writeError or closeError))
 		return
 	end
+	routeUi.waiting = 0
 	routeUi.status = "Requested: " .. command .. " " .. trimmed
 	feedback("Route request sent")
 end
@@ -612,6 +679,7 @@ registerHotkey("cybercycle_route", "CyberCycle: toggle recorded route trial", fu
 	routeTrial = { id = id, start = elapsed, next = elapsed, resuming = pausedVehicle ~= nil }
 	pausedVehicle = nil
 	routeStopped = false
+	capture.showHud = false
 	guide = { hint = "Waiting for route helper" }
 	requestSent = true
 	table.insert(events, string.format("%.3f route start", elapsed))
@@ -705,6 +773,7 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 	mountedId, lastMode, previousEvent = nil, nil, nil
 	matchingEvents, droppedGroups = 0, 0
 	queued, mounts, failures = 0, 0, 0
+	capture.reset()
 	recording = true
 	requestSent = false
 	feedback("Capture started")
@@ -715,6 +784,10 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 	spdlog.info(message)
 	inspectionPending = true
 end)
+
+function capture.totals()
+	return string.format("%.2f mi  +%.0f ft gain", capture.distance / 1609.344, capture.gain / 0.3048)
+end
 
 local rideOverlay = false
 local finishRow, finishPoll = nil, 0
@@ -744,12 +817,23 @@ registerForEvent("onUpdate", function(dt)
 			file:close()
 		end
 	end
-	if routeStatusPoll >= 0.25 then
+	if routeUi.waiting then routeUi.waiting = routeUi.waiting + dt end
+	if routeUi.waiting and routeStatusPoll >= 0.25 then
 		routeStatusPoll = 0
 		local status = io.open("ui-status.txt", "r")
 		if status then
-			routeUi.status = status:read("*l") or routeUi.status
+			local reply = status:read("*l")
 			status:close()
+			local pending = io.open("ui-request.txt", "r")
+			if pending then
+				pending:close()
+			elseif reply then
+				routeUi.status = reply
+				routeUi.waiting = nil
+			end
+		end
+		if routeUi.waiting and routeUi.waiting >= 3 then
+			routeUi.status = "No reply - check route helper (request pending)"
 		end
 	end
 	if routeListPoll >= 1.0 then
@@ -847,6 +931,7 @@ registerForEvent("onUpdate", function(dt)
 	local line = string.format("CCPose %.3f %s", elapsed, tostring(result))
 	spdlog.info(line)
 	table.insert(samples, line)
+	capture.add(line)
 	if not ok or elapsed >= 35 * 60 then stopCapture() end
 	if lapCountPoll >= 0.25 then
 		lapCountPoll = 0
@@ -974,12 +1059,15 @@ registerForEvent("onDraw", function()
 	ImGui.SetNextWindowPos(width * 0.05, height * 0.08, ImGuiCond.Always, 0, 0)
 	local visible = ImGui.Begin("CyberCycle  /  Route library", ImGuiWindowFlags.AlwaysAutoResize + ImGuiWindowFlags.NoSavedSettings + ImGuiWindowFlags.NoCollapse)
 	if visible then
+		local state = recording and "Recording" or "Stopped"
+		ImGui.Text(state .. "  " .. capture.totals())
+		if capture.problem then ImGui.Text(capture.problem .. " - totals frozen") end
 		ImGui.Text("Helper saves to exports/")
 		ImGui.Text("Lap " .. tostring(routeUi.lapCount))
 		if ImGui.Button(routeUi.laps and "Infinite laps: ON" or "Infinite laps: OFF") then
 			queueRouteRequest("lap_mode", routeUi.laps and "off" or "on")
 		end
-		if ImGui.Button("Refresh route list") then refreshRouteList() end
+		if ImGui.Button("Refresh route list") then queueRouteRequest("refresh", "routes") end
 		if #routeUi.routes > 0 then
 			ImGui.SameLine()
 			if ImGui.Button("<") then
@@ -1008,3 +1096,12 @@ registerForEvent("onDraw", function()
 	end
 	ImGui.End()
 end)
+
+-- CyberCycleHUD reads this through CET GetMod, independently of ride telemetry.
+return {
+	captureStatus = function()
+		if recording and capture.showHud then
+			return capture.totals(), capture.problem
+		end
+	end
+}

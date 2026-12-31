@@ -156,6 +156,16 @@ local function render()
 		label(9, 40, 12, v[7] == "OFF" and "RESTART TO REARM" or "PHYSICAL    N/A")
 		label(9, 63, 12, stale and "QZ STALE / CHECK BIKE" or "QZ POWER LIVE", stale and coral or cyan)
 	end)
+	local available, pose = pcall(GetMod, "CyberCyclePose")
+	if available and pose and pose.captureStatus then
+		local totals, problem = pose.captureStatus()
+		if totals then
+			panel("Capture", 0, 269 * scale, 176, 55, navy, function()
+				label(11, 6, 13, problem and "FROZEN / " .. problem or "RECORDING", problem and coral or cyan)
+				label(11, 26, 15, totals, white)
+			end)
+		end
+	end
 	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, 166, navy, function()
 		local function metric(x, title, value, size, color)
 			label(x, 10, 17, title)

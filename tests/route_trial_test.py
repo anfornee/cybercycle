@@ -437,6 +437,7 @@ class RouteTrial(unittest.TestCase):
 		log = "\n".join([
 			"CCPose 0 0 0 0 1 0 0",
 			"CCPose 0.1 1 0 0 1 0 0",
+			"CCPose 2 2 0 0 1 0 0",
 			"CCPose 0 unmounted",
 			"CCPose 0 0 0 0 1 0 0",
 			"CCPose 0.1 6 0 0 1 0 0",
@@ -486,6 +487,7 @@ class RouteTrial(unittest.TestCase):
 			_, current = trial.process_ui_request(root, None, self.road)
 			self.assertEqual(current, self.road)
 			self.assertTrue(route_file.exists())
+			self.assertIn(route_file.name, (root / "ui-routes.txt").read_text().splitlines())
 
 			(root / "ui-request.txt").write_text(f"load_route {route_name}\n", encoding="ascii")
 			loaded_path, loaded_points = trial.process_ui_request(root, None, self.road)

@@ -201,3 +201,11 @@ Use a separate Python history worker. Explicit upload uses exact FIT bytes and a
 ### HUD telemetry gaps
 
 Keep the short route display hold in CET only. Recording and control consumers continue reading raw telemetry.
+
+## Capture totals · 2026-12-31
+
+Use log precision and incremental metre-based elevation smoothing in CET. Keep the original trace totals visible and report final geometry through the existing helper response. This avoids replaying 100 smoothing passes per update or changing the V1 schema.
+
+## Capture HUD
+
+Read formatted capture totals through CET GetMod so capture display works independently of the ride helper. Hide on successful trial start through capture end to avoid clutter during pauses.

@@ -1,5 +1,15 @@
 # Route builder proposal
 
+## Capture only
+
+On this PC run in PowerShell from any folder using the local ride launcher:
+
+```powershell
+& "C:\Python314\python.exe" -B -u "C:\Users\conta\Documents\coding\cybercycle\local-data\ride_launcher.py" --capture-only
+```
+
+Wait for Route library ready. Use Refresh route list to check the connection. Toggle pose capture to start and stop. Save the route before another capture. This mode handles library requests without a starting route, QZ, steering, resistance or FIT recording. Load only validates a selection for this session. Stop with Ctrl+C before opening CyberCycle Ride.lnk for a full ride. CyberCycle Ride.lnk opens a mode picker. Choose Capture only to skip route selection or Full ride for the route, QZ and arming prompts. Cancel or Escape exits. Stop the current session before switching. The installed launcher is local. The tracked copy in `experiments/ride_launcher.py` uses the optional CYBERCYCLE_QZ environment variable for the address suggestion.
+
 ### Optional turns
 
 At a reviewed junction show the planned exit and any verified alternative. Keep the planned exit when the rider pedals through without input. Accept a deliberate alternative before the decision point, then follow its recorded continuation using the same steering and grade model. Test default, selected and late choices at the same junction. Defer an unavailable turn and stop on lost path confidence.
@@ -27,3 +37,13 @@ Manual mode displays guidance. Assisted mode proposes bounded corrections. Autom
 ## Gentle smoothing · Offline comparison
 
 Run python -B experiments/compare_lines.py local-data/switchbacks-01.json local-data/switchbacks-01-gentle.json from the repo with a new output filename. The input stays intact. The candidate follows adjacent samples in recording order, fixes the first and last two samples, keeps elevation and limits horizontal movement to 10 cm from each original sample. The same bound holds between corresponding points on the linear segments. This provides a trace comparison only. Check painted edges, lane direction and deck visually before selecting a line. [Evidence](../experiments/PHASE1.md#gentle-switchbacks-comparison)
+
+## Capture totals
+
+Use CyberCycle: toggle pose capture with the live HUD visible. A small Recording panel below power shows miles (two decimals) and uphill feet (whole feet) even with CET closed and no helper. CyberCycle: toggle live HUD controls visibility. A successful recorded route trial hides the panel until a new capture. Stop removes the panel. Open CET's Route library for the original totals and saved result in the same units. Both use 1609.344 m per mile and 0.3048 m per foot. Logs and route geometry retain metres. The counter starts at zero and freezes on stop. Distance sums horizontal steps from the rounded log at the recorder's usual 0.1 s cadence. Gain sums positive height differences on the helper's whole-metre grid with its five-point 1:2:3:2:1 filter and two untouched samples at each end. The trailing estimate can settle as new points arrive. There is no extra noise threshold. Identical parked positions add zero. Real XY jitter can accumulate. Missing player or mount rows are skipped. More than 0.5 s between poses or over 10 m in one step freezes the readout with a gap warning. Restart after a gap.
+
+Stop before saving. Save capture copies the entire appended captures.txt without summary fields. Save route from latest capture reads that same file, restarting at a non-increasing timestamp. Travel must reach 12 m. The helper drops the fractional tail, smooths XY further and tries to distribute endpoint error across the path within 6 m, then resamples and validates closure. The saved status gives final XY length and positive gain from JSON path, including any closure. Compare before another request replaces the status. The stopped row keeps the original capture for comparison. An older status can refer to an earlier save.
+
+## Route library troubleshooting
+
+The helper must be running for save, load, refresh and lap requests. Wait for acknowledgement before issuing another command. After three seconds without a response check the launcher. The single request file can be replaced by another command. Save before starting another capture, even a brief one. A failed trace in an older session is ignored. Open paths stretched past 1.01 m by smoothing are resampled and checked before export. The current 30,001-point loader, 35-minute recorder and 30-minute trial constrain long courses.

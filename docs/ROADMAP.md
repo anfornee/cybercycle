@@ -56,3 +56,10 @@ continuity. Gear and heart rate need actual sensor data.
 
 - Ride display first. Use [one FIT import](RIDE_TELEMETRY.md#night-city-virtual-gps) with a CyberCycle identifier, virtual positions and a dark Night City map. Verify signed-in rendering and tile terms.
 - Later, offer Night City in the Tudo planner. Save a proposed path to the existing CET library for review. Only label it a capture once verified in game. Require known elevation, deck and direction before assisted use. Keep Earth routing separate. Defer planner work and repeat laps until route handling is ready.
+
+## Route capture and selection backlog
+
+- **Capture totals** � Capture totals now use miles and feet in the simulator HUD and library. Verify visibility with CET closed and disappearance at trial start. [Offline checks](../experiments/PHASE1.md#capture-hud)
+- **Saved route preview** · On save and when selecting an existing route, show elevation against cumulative distance beside a Night City street map with the path, start, finish and direction overlaid. Link the profile cursor to the map so a rider can locate a climb before starting.
+- **Preview UI** · Investigate the in-game CET route selector first. Check map and profile readability, controller navigation and frame time with a long route. Compare a small standalone local viewer reading the same library if the overlay cannot show enough detail. Prefer one shared preview calculation.
+- **Travel to start** · Investigate whether fast travel can place the rider at the recorded start on the correct road level, facing along the first moving segment. Test position and heading separately on a stacked road with assistance off. If only nearby travel is available, show the remaining approach and required heading. Require an explicit travel action separate from route selection.

@@ -221,3 +221,11 @@ Offline evidence: compare LastWriteTime minus final elapsed for paired private r
 ### HUD telemetry gaps
 
 Reproduce the flicker offline by following a valid ride.txt row with changing sequence numbers, unavailable speed and distance, and fresh watts. The mirror gates progress on the game status while QZ stays independent. The exact cause of each live gap is unconfirmed.
+
+## Capture geometry · 2026-12-31
+
+[Offline replay](../experiments/PHASE1.md#capture-totals) reproduced a shorter closed path. In experiments/route_trial.py inspect route_from_capture_log and compare route_totals on its path against _capture_points last distance. Closure distributes XYZ drift and resamples.
+
+## Capture HUD
+
+CyberCycleHUD reads CyberCyclePose.captureStatus on draw. Reproduce with the pose hotkey followed by the recorded route hotkey while mounted. Confirm cross-mod lookup in CET per experiments/PHASE1.md.

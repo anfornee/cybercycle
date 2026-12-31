@@ -327,6 +327,10 @@ class QZBridge:
 
 def load_route(file):
 	data = json.loads(Path(file).read_text(encoding="utf8"))
+	return _validate_route(data)
+
+
+def _validate_route(data):
 	points = data["path"]
 	if data["version"] != 1 or not 13 <= len(points) <= 30001:
 		raise ValueError("Expected a distance-sampled V1 course")
@@ -342,7 +346,20 @@ def load_route(file):
 def _capture_points(log_text):
 	points = []
 	previous = -1
-	for raw in log_text.splitlines():
+	# Discard older sessions before checking gaps within the selected trace.
+	rows = log_text.splitlines()
+	for index in range(len(rows) - 1, -1, -1):
+		fields = rows[index].split()
+		if not fields:
+			continue
+		if len(fields) < 2:
+			raise ValueError("Invalid capture row")
+		stamp = float(fields[1])
+		if stamp >= previous and previous >= 0:
+			rows = rows[index+1:]
+			break
+		previous = stamp
+	for raw in rows:
 		line = raw.strip()
 		if not line:
 			continue
@@ -354,9 +371,6 @@ def _capture_points(log_text):
 		stamp = float(fields[1])
 		if not math.isfinite(stamp):
 			raise ValueError("Invalid capture time")
-		if stamp <= previous:
-			points.clear()
-		previous = stamp
 		if fields[2] in ("unmounted", "no-player"):
 			continue
 		if len(fields) < 8:
@@ -404,14 +418,14 @@ def _distance_path(points):
 	return smoothed
 
 
-def _resample_path(points):
+def _resample_path(points, *, spacing=1.01):
 	distances = [0.0]
 	for i in range(1, len(points)):
 		distances.append(distances[-1] + math.dist(points[i-1][:2], points[i][:2]))
 	total = distances[-1]
 	if total < 12:
 		raise ValueError("Need at least 12 units of travel")
-	count = max(12, int(math.ceil(total / 1.01)))
+	count = max(12, int(math.ceil(total / spacing)))
 	step = total / count
 	path = []
 	index = 1
@@ -428,6 +442,14 @@ def _resample_path(points):
 		fraction = (target - base) / (end - base)
 		path.append([a[k] + fraction * (b[k] - a[k]) for k in range(3)])
 	return path
+
+
+def route_totals(path):
+	distance = gain = 0.0
+	for a, b in zip(path, path[1:]):
+		distance += math.dist(a[:2], b[:2])
+		gain += max(0, b[2] - a[2])
+	return distance, gain
 
 
 def route_from_capture_log(log_text):
@@ -461,8 +483,13 @@ def route_from_capture_log(log_text):
 				for i in range(1, len(candidate))):
 			path = candidate
 			closed = True
-	return {"version": 1, "path": path,
+	# Smoothing can stretch an open segment beyond the loader's spacing limit.
+	if not closed and any(math.dist(a[:2], b[:2]) > 1.01 for a, b in zip(path, path[1:])):
+		path = _resample_path(path, spacing=1.0)
+	data = {"version": 1, "path": path,
 		"loop": {"closed": closed, "gap_m": round(gap, 3)}}
+	_validate_route(data)
+	return data
 
 
 def _safe_name(name):
@@ -559,6 +586,10 @@ def process_ui_request(directory, route_path, points):
 			(directory / "ui-lap-mode.txt").write_text(mode + "\n", encoding="ascii")
 			_write_ui_status(directory, "ok", f"Infinite laps {mode}")
 			return route_path, points
+		if command == "refresh":
+			_write_route_list(directory, route_path)
+			_write_ui_status(directory, "ok", "Route list refreshed")
+			return route_path, points
 		name = _safe_name(payload)
 		if command == "save_capture":
 			source = directory / "captures.txt"
@@ -580,7 +611,11 @@ def process_ui_request(directory, route_path, points):
 				raise FileExistsError(f"{dest.name} already exists")
 			data = route_from_capture_log(source.read_text(encoding="utf8"))
 			dest.write_text(json.dumps(data) + "\n", encoding="utf8")
-			_write_ui_status(directory, "ok", f"Saved route {dest.name}")
+			_write_route_list(directory, route_path)
+			distance, gain = route_totals(data["path"])
+			kind = "closed" if data["loop"]["closed"] else "open"
+			_write_ui_status(directory, "ok",
+				f"Saved route {dest.name} ({kind}) {distance / 1609.344:.2f} mi +{gain / 0.3048:.0f} ft gain")
 		elif command == "load_route":
 			target = _resolve_load_path(name, route_path)
 			loaded = load_route(target)

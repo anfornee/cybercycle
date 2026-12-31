@@ -546,3 +546,17 @@ Early CET finish and hosted upload passed on Climb 1419. See docs/RIDE_TELEMETRY
 ### HUD telemetry gaps
 
 Python 3.14 and mocked Lua 5.1 via Lupa. Replay a 1260 m course at 3 m with a 2.1 percent grade. Drop the route fields for 100, 350 and 500 ms cumulative. Expected and observed: checkpoint 4/1261 visible for the first two, cleared on the third. Missing power warned immediately. Resistance off cleared cached progress and a stalled sequence hid the route. In-memory only. Live review pending.
+
+## Capture totals
+
+2026-12-31 · Windows Python 3.14.0 and local OBS lua51.dll, offline. Compiled CyberCyclePose/init.lua and replayed its accumulator with 0.1 s CCPose rows, heading (1,0,0). Compare each valid prefix from 12 m against _capture_points and _distance_path. Feed save_capture and save_route through process_ui_request in a temporary directory and independently sum loaded JSON XY chords and positive Z steps. Expect exact copy and matching displayed precision.
+
+Straight x=0..80, y=0, z=0.2 times max(0,min(x-10,30,70-x)), repeat x=20 fifteen times then unmounted and no-player. Flat, climb, pause and descent passed at 80.00 m and +5.82 m. Reset and append a second trace (20 cos(i/20),20 sin(i/20),-0.02i), i=0..122 rounded to four decimals. Zero reset passed, 121.99 m +0.00 became closed 120.64 m +0.00. Both raw copies matched bytewise and both JSON summaries matched. A late pose triggered Trace gap. Temporary exports cleaned up. CET rendering and physical idle jitter pending.
+
+## Capture HUD
+
+Python 3.14.0, OBS Lua 5.1, mocked CET callbacks, GetMod and ImGui, temporary directory cleaned after replay. Expected and observed no card at idle, zero on start, hill 0.05 mi +19 ft matching process_ui_request, visible after rejected trial, hidden on accepted trial and pause, reset on next capture, frozen gap warning and hidden on stop. Verify actual CET lookup, placement and text fit in game.
+
+## Capture-only launcher
+
+Local Windows launcher with Python 3.14. Mock clicks returned capture, ride and cancel. In-game capture-only user test confirmed save, library availability and lap switch feedback. Stop capture helper with Ctrl+C. Full ride from picker pending.
