@@ -576,3 +576,7 @@ Local Windows launcher with Python 3.14. Mock clicks returned capture, ride and 
 ## Parked selector and HUD rider review
 
 Windows, CET with the native selector and integrated guidance installed. The rider confirmed the selector worked and subsequently confirmed the guidance update was readable in game. Resistance still showed OFF. A helper restart is the current way to request arming again. The report does not establish the first fault or the physical load. Leave recovery open under [Milestone 2](../docs/ROADMAP.md). No new device session was started for this documentation pass.
+
+## Route start travel and waypoint
+
+Rider-reported tests on Windows with CET and an owned motorcycle. The nearby mounted move passed with the camera following and the requested heading. After distant recall the vehicle record matched but the entity changed. After remount the heading was about 170° from the target. The rider reported that the fallback waypoint command worked in CET but no marker appeared on the minimap. End-to-end travel and visible guidance remain unverified. Follow-up probe versions and cleanup were not recorded.

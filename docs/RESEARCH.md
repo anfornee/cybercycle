@@ -245,3 +245,7 @@ The rider screenshot places the game notification behind the main metrics. The e
 ## Parked selector and HUD rider review
 
 Rider confirmed the parked library and integrated ride messages work in game. The rider also reported that resistance remained off with no in-session recovery. The cause of that remaining state is unconfirmed. See the [rider review](../experiments/PHASE1.md#parked-selector-and-hud-rider-review).
+
+## Route start travel and waypoint
+
+The [parked checks](../experiments/PHASE1.md#route-start-travel-and-waypoint) distinguish a successful nearby move from cross-map recall. A matching vehicle record did not guarantee the same entity or the requested heading. The cause of the missing minimap marker remains unknown.

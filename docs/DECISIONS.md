@@ -225,3 +225,7 @@ Send guidance directly from CyberCyclePose to the main HUD independently of the 
 ## Parked selector and HUD rider review
 
 Keep the rider-approved controller selector and guidance row. Track in-session resistance recovery separately under [Milestone 2](ROADMAP.md). Keep manual arming and the fault latch in place.
+
+## Route start travel and waypoint
+
+Defer automatic travel and waypoint guidance at the rider’s request. Keep route loading separate from movement. Any future travel action requires explicit rider confirmation.
