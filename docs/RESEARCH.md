@@ -257,3 +257,15 @@ The first full ride left a verified FIT and an upload marker while the panel sho
 ### Full ride picker after restart
 
 In experiments/route_trial.py, save_route writes exports. route_preview.folders(None) searches exports before local-data. Reproduce with python -B -m unittest discover -s tests -p ride_launcher_test.py.
+
+## Parked ride saving and restart recovery
+
+The two partial journals had continuous one-second timestamps. In memory, encoding each journal reproduced its FIT byte for byte. SDK verification and independent CRC decoding passed. Both local receipt IDs matched the corresponding FIT digest. The final cached History marked failure before the later receipt. The live panel still showed initial progress and its temporary file held the same ride's fallback error. A failed status replacement fits the artifacts. The exact OS error, timing of remote acceptance and number of attempts are unknown.
+
+## Keyboard ride names
+
+The single route command slot can overwrite rapid keystrokes. The name editor queues characters and maps R to text while editing. Replayed mixed-case typing, digit, space, hyphen, backspace, cancel, blank, maximum length and controller edits with mocked popup widgets.
+
+## Full ride and Save Ride follow-up
+
+The first and last partial saves had matching local receipts. The rider later reported a successful short ride, save and explicit Tudo import using the new popup. Reopening QZ preceded successful riding. The connection refusal cause remains unknown.

@@ -17,7 +17,7 @@ class PickerTest(unittest.TestCase):
 			exports = root / "exports"
 			for folder, height in [(private, 0), (exports, 1), (private, 0)]:
 				folder.mkdir(exist_ok=True)
-				target = folder / "same name.json"
+				target = folder / "6th-street.json"
 				points = [[i, 0, height] for i in range(13)]
 				target.write_text(json.dumps({"version": 1, "path": points}))
 				with (
@@ -31,7 +31,8 @@ class PickerTest(unittest.TestCase):
 				):
 					launcher.check.return_value = load
 					launcher.main()
-					self.assertEqual(picker.call_args.kwargs["initialdir"], exports if exports.exists() else private)
+					self.assertEqual(picker.call_args.kwargs["initialdir"], private)
+					self.assertEqual(picker.call_args.kwargs["initialfile"], "6th-street.json")
 					load.assert_called_once_with(target)
 					for command in launcher.commands(target, "123", "", root / "test.log", 456):
 						self.assertIn(target, command)

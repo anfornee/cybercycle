@@ -118,6 +118,11 @@ def save_verified(dest, rows):
 	return dest
 
 
+def valid_name(name):
+	import re
+	return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]{0,39}", name))
+
+
 class Recorder:
 	def __init__(self, folder, points, route=None):
 		self.route = route
@@ -175,21 +180,42 @@ class Recorder:
 			return
 		key = self.path.stem
 		request = pose / "save-fit.txt"
-		if request.exists():
-			command = request.read_text().strip().split()
-			if command in ([key], [key, "upload"], [key, "local"]):
+		if request.exists() and not (pose / "finish-job.txt").exists():
+			raw = request.read_text().strip()
+			if raw.startswith("@"):
+				if not raw.endswith("!"):
+					return
+				raw = raw[1:-1]
+			command = raw.split(maxsplit=2)
+			if command and command[0] != key:
 				request.unlink()
+				notify(pose, f"ready {key} Ride changed - review before saving")
+				return
+			if len(command) == 3 and command[:2] in ([key, "local"], [key, "upload"]):
+				name = command.pop()
+				if not valid_name(name):
+					request.unlink()
+					notify(pose, f"ready {key} Invalid name - use 1-40 letters, numbers, spaces or hyphens")
+					return
+				self.path.with_suffix(".name").write_text(name)
+			if command in ([key], [key, "upload"], [key, "local"]):
 				self.flush()
 				if len(command) == 1:
+					request.unlink()
 					export(self.path)
 					notify(pose, f"saved {key} Saved {key}.fit")
 				else:
 					mode = "completed" if self.reason == "Route complete" else "partial"
-					self.path.with_suffix(".end").write_text(mode)
 					status = "Saving and checking FIT..." if command[1] == "upload" else "Saving and checking FIT... | Tudo upload not requested"
 					finish_status(pose, self.path, status, start=True)
+					self.path.with_suffix(".end").write_text(mode)
+					request.unlink()
+					source = self.path
 					self.__init__(self.folder, self.points, self.route)
-					(pose / "finish-job.txt").write_text(f"{key} {command[1]}!")
+					try:
+						(pose / "finish-job.txt").write_text(f"{key} {command[1]}!")
+					except OSError:
+						finish_status(pose, source, "Export failed - cannot queue FIT. Retry local export.")
 					return
 				self.__init__(self.folder, self.points, self.route)
 				return
@@ -205,11 +231,31 @@ def finish_status(pose, source, message, start=False):
 	with panel_lock:
 		state = source.parent / "last-finish.txt"
 		key = source.stem
-		if not start and (not state.exists() or not state.read_text().startswith(key + " ")):
-			return
+		label = source.with_suffix(".name")
+		if label.exists():
+			try:
+				name = label.read_text().strip()
+				if valid_name(name):
+					message = message.split(" | Ride: ")[0] + " | Ride: " + name
+			except (OSError, UnicodeError):
+				print("Could not read ride name", flush=True)
+		if not start:
+			try:
+				if not state.exists() or not state.read_text().startswith(key + " "):
+					return
+			except OSError:
+				# An unavailable checkpoint must not stop the history worker.
+				print("Cannot read last-finish", flush=True)
+				return
 		tmp = state.with_suffix(".tmp")
-		tmp.write_text(key + " " + message)
-		tmp.replace(state)
+		try:
+			tmp.write_text(key + " " + message)
+			tmp.replace(state)
+		except OSError:
+			if start:
+				raise
+			# A status checkpoint failure must not interrupt a verified export.
+			print("Could not update last-finish", flush=True)
 		global pending_result
 		pending_result = (key, message, start)
 		retry_panel(pose)
@@ -255,12 +301,13 @@ def observe(pose, hud, recorder):
 	while True:
 		try:
 			status = pose / "route-status.txt"
-			row = status.read_text().strip()
-			now = time.time()
-			age = now - status.stat().st_mtime
 			pose_file = pose / "route-pose.txt"
-			message = pose_file.read_text().strip()
-			if status.stat().st_mtime >= started and "Steering | OFF | End of steering section" in row:
+			row = status.read_text().strip() if status.exists() else ""
+			now = time.time()
+			modified = status.stat().st_mtime if row else 0
+			age = now - modified
+			message = pose_file.read_text().strip() if pose_file.exists() else "stop"
+			if modified >= started and "Steering | OFF | End of steering section" in row:
 				recorder.pause(complete=True)
 			elif message == "stop":
 				recorder.pause()
@@ -281,7 +328,7 @@ def observe(pose, hud, recorder):
 								recorder.points, recorder.route = points, selected.stem
 						route_revision = revision
 				feed = hud / "ride.txt"
-				v = feed.read_text().split()
+				v = feed.read_text().split() if feed.exists() else []
 				if len(v) == 18 and v[0] != last_seq and 0 <= now - feed.stat().st_mtime < .65:
 					last_seq = v[0]
 					if v[4] != "--" or ("Waiting for QZ power" in row and recorder.position is not None):
@@ -301,8 +348,16 @@ def observe(pose, hud, recorder):
 						seen = time.monotonic()
 			if seen is not None and time.monotonic() - seen > 2:
 				recorder.pause()
+		except (OSError, ValueError) as error:
+			print("Ride feed:", type(error).__name__, flush=True)
+		try:
 			recorder.panel(pose)
 		except (OSError, ValueError) as error:
+			if recorder.path and recorder.position is None:
+				try:
+					notify(pose, f"ready {recorder.path.stem} Journal save failed - check disk and retry")
+				except OSError:
+					pass
 			print("Ride recorder:", error, flush=True)
 		time.sleep(.2)
 

@@ -8,16 +8,16 @@ The rider completed the first full ride across several captures and reported goo
 
 The rider got back on course and started a fresh capture, but resistance stayed off. Recovery required restarting the helper and reloading the route. The helper showed a stale route location while the in-game route finder was current. The rider chose a different route in the helper, then loaded the intended route in game. Several more stops and restarts followed. The rider attributed most of those to route overlaps. The final capture stayed at **Saving and checking .fit**.
 
-### Investigation order
+### Follow-up status
 
-1. **Last capture and FIT export.** Establish whether the final capture is intact, whether a local FIT was written and validated, and whether Tudo received it. Compare with the successful first capture. Check whether the operation stalled or only the status display stopped updating. Preserve the original and avoid duplicate uploads. Show which step failed and how to retry.
-2. **Helper route picker.** Compare the helper’s stale route location with the current in-game finder. After a helper restart, verify the rider can select the latest saved route directly without picking a placeholder and reloading in game.
+1. **Ride saving and FIT recovery.** Completed. The first and final partial rides each had an intact journal, a verified FIT and a matching Tudo receipt. The final display stalled. Restart recovery checks local evidence and never replays a transfer. The rider confirmed [Save Ride and History](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import) and a short ride saved and uploaded to Tudo. Keyboard input passed offline and awaits a parked check after restarting the game.
+2. **Full ride startup.** Completed. Both launchers restore the desktop picker with 6th Street preselected when available. The rider can replace the route while parked in F7. Starting the trial still requires a separate toggle.
 3. **Resistance recovery.** A new capture worked after the divider strike, but resistance stayed off. Trace the first fault and verify deliberate parked rearming under the hardware gate below.
 
 ### Other ride findings and requests
 
 - **Steering and overlaps.** Review the tight correction into a divider separately from the later stops at overlapping route sections. Check that the follower stays on the intended leg through crossings. When recording, stay near the road centre and take wider turns clear of curbs and obstacles.
-- **Ride saving.** Move save, FIT export and optional Tudo upload from CET into a controller-friendly in-game modal styled like the route finder. Accept a valid custom name, explain invalid input and use the default for a blank name.
+- **Ride naming.** Implemented. Type directly or use the controller picker. Blank uses the ride ID. Verify keyboard focus and cancellation while parked.
 - **Road visibility.** Move the central metrics panel to the bottom and reduce its height slightly. Hide continuous alignment by default and offer a helper toggle for testing. Keep capture messages visible and show position or heading guidance whenever alignment blocks a start.
 
 ## Milestone status
@@ -69,8 +69,7 @@ Early finish and explicit CET upload passed on Climb 1419. Tudo retained one
 matching original and 85 samples over 213 m. Cadence peaked at 94 RPM and
 71 readings were nonzero. The updated HUD passed [offline gap replay](RIDE_TELEMETRY.md#climb-1419-verification).
 
-Next verify automatic completion, offline history after restart and live HUD
-continuity. Gear and heart rate need actual sensor data.
+Next verify automatic completion, the restored save result after a live helper restart and HUD continuity. Gear and heart rate need actual sensor data.
 
 ## Night City in Tudo
 
@@ -86,6 +85,6 @@ continuity. Gear and heart rate need actual sensor data.
 - **Preview UI** · Rider confirmed the native selector works. Measure [long-course frame time](../experiments/PHASE1.md#parked-route-selector), check controller focus after closing and verify ultrawide layout.
 - **Travel to start and minimap waypoint · Deferred.** A nearby mounted move passed. After distant recall and remount, the bike faced about 170° off course. The waypoint command worked in CET but no marker appeared on the minimap. [Parked test results](../experiments/PHASE1.md#route-start-travel-and-waypoint)
 
-### Full ride picker after restart
+### Full ride after restart
 
-Offline picker regression passed for saved and legacy paths. Desktop restart confirmation remains open.
+The mocked restart test covers 6th Street with an empty or populated exports folder. Check the desktop default on the next launch. The rider restored QZ connectivity after reopening QZ. Whether that resolved the earlier refusal remains uncertain. The separate resistance recovery gate stays open.

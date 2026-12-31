@@ -12,9 +12,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 if __package__:
-	from .ride_fit import export, verify, retry_panel, finish_status, save_verified, virtual_position
+	from .ride_fit import valid_name, export, verify, retry_panel, finish_status, save_verified, virtual_position
 else:
-	from ride_fit import export, verify, retry_panel, finish_status, save_verified, virtual_position
+	from ride_fit import valid_name, export, verify, retry_panel, finish_status, save_verified, virtual_position
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -133,6 +133,34 @@ def reconstruct(path):
 	return rows
 
 
+def ride_name(source):
+	label = source.with_suffix(".name")
+	if label.exists():
+		value = label.read_text().strip()
+		if valid_name(value):
+			return value
+	return source.stem
+
+
+def confirmed(fit, data=None):
+	receipt = fit.with_suffix(".receipt")
+	if not receipt.exists():
+		receipt = fit.with_suffix(".failed")
+		if not receipt.exists() or not receipt.stat().st_size:
+			return False
+	try:
+		link = receipt.read_text().strip()
+	except (OSError, UnicodeError):
+		return False
+	if not re.fullmatch(r"https?://[^/]+/rides/[\w-]+", link):
+		return False
+	if "/rides/cybercycle-" in link:
+		content = data if data is not None else fit.read_bytes()
+		return link.endswith("/rides/cybercycle-" + hashlib.sha256(content).hexdigest())
+	# Legacy paired imports used opaque ride IDs.
+	return receipt.suffix == ".receipt"
+
+
 def summary(path):
 	fit = path.with_suffix(".fit")
 	end = path.with_suffix(".end")
@@ -185,11 +213,15 @@ def summary(path):
 	if fit.exists():
 		status = "FIT on disk"
 		if fit.with_suffix(".failed").exists():
-			status = "upload unconfirmed - retry"
-		if fit.with_suffix(".receipt").exists():
+			status = "upload unconfirmed - check Tudo before retry"
+		if confirmed(fit):
 			status = "uploaded"
+		elif fit.with_suffix(".receipt").exists():
+			status = "receipt mismatch - check Tudo"
 	elif state == "legacy":
 		status = "summary only"
+	if path.with_suffix(".name").exists():
+		name = ride_name(path)
 	return f"{date} | {name} | {stats} | {state} | {status}"
 
 
@@ -229,7 +261,7 @@ def action(source, command, show):
 				+ (" | " + receipt.read_text() if receipt.exists() else ""))
 		else:
 			info = summary(source)
-			if "reconstructed" in info:
+			if " | reconstructed" in info:
 				stat = source.stat()
 				info += " | Last write " + str(datetime.fromtimestamp(stat.st_mtime).astimezone())
 				if hasattr(stat, "st_birthtime"):
@@ -259,18 +291,22 @@ def action(source, command, show):
 	show("Saving and checking FIT..." + (" | Tudo upload not requested" if command == "local" else ""))
 	try:
 		if not fit.exists():
-			if receipt.exists():
+			if receipt.exists() or fit.with_suffix(".failed").exists():
 				raise ValueError("Missing original")
-			if "reconstructed" in summary(source):
+			if " | reconstructed" in summary(source):
 				save_verified(fit, reconstruct(source))
 			else:
 				export(source, recover_tail=not source.with_suffix(".end").exists())
 		data = fit.read_bytes()
 		verify(data)
 	except Exception:
-		show(f"Export failed - check source and SDK | {source}")
+		step = "verify existing FIT" if fit.exists() else "export journal"
+		show(f"Export failed - cannot {step}. Check History and SDK | {source}")
 		return
-	if receipt.exists():
+	accepted = confirmed(fit, data)
+	if receipt.exists() and not accepted:
+		show("FIT saved locally | Receipt mismatch - check Tudo and original FIT")
+	elif accepted:
 		show(f"FIT saved locally | Tudo uploaded | {fit}")
 	elif command == "upload":
 		failure = fit.with_suffix(".failed")
@@ -283,7 +319,7 @@ def action(source, command, show):
 		try:
 			link = upload(data)
 		except HTTPError as error:
-			show(f"FIT saved locally | Tudo HTTP {error.code} - retry | {fit}")
+			show(f"FIT saved locally | Tudo HTTP {error.code} - check Tudo before retry | {fit}")
 		except KeyError:
 			show(f"FIT saved locally | Check Tudo pairing - retry | {fit}")
 		except Exception as error:
@@ -292,6 +328,11 @@ def action(source, command, show):
 			try:
 				publish(receipt, link)
 			except OSError:
+				# Keep a second durable acknowledgement if receipt replacement is busy.
+				try:
+					failure.write_text(link)
+				except OSError:
+					pass
 				show("FIT saved locally | Tudo confirmed, local receipt missing - check Tudo")
 				return
 			show(f"FIT saved locally | Tudo uploaded | {fit} | {link}")
@@ -299,6 +340,8 @@ def action(source, command, show):
 				failure.unlink(missing_ok=True)
 			except OSError:
 				print("Could not clear upload marker", flush=True)
+	elif fit.with_suffix(".failed").exists():
+		show("FIT saved locally | Tudo unconfirmed - check Tudo before retry")
 	else:
 		show(f"FIT saved locally | Tudo upload not requested | {fit}")
 
@@ -306,29 +349,54 @@ def action(source, command, show):
 def restore_finish(pose, folder):
 	"""Reconcile the last request locally. Never replay a network job."""
 	panel = pose / "finish.txt"
-	panel.unlink(missing_ok=True)
+	try:
+		previous = panel.read_text() if panel.exists() else ""
+	except OSError:
+		previous = ""
+	# Discard stale commands before publishing a recovered ride for fresh input.
+	for filename in ("finish-job.txt", "history-job.txt", "save-fit.txt"):
+		(pose / filename).unlink(missing_ok=True)
+	if previous.startswith("ready "):
+		key = previous.split(" ")[1]
+		if re.fullmatch(r"[\w-]+", key) and (folder / (key + ".jsonl")).exists() and not (folder / (key + ".end")).exists():
+			finish_status(pose, folder / (key + ".jsonl"), "Export failed - interrupted journal. Recover via History.", start=True)
+			return
 	state = folder / "last-finish.txt"
 	if not state.exists():
-		return
+		# Pre-checkpoint helpers left the ride identity only in the live panel.
+		if not previous.startswith(("result ", "working ")):
+			panel.unlink(missing_ok=True)
+			return
+		key, space, message = previous.split(" ", 1)[1].partition(" ")
+		if not re.fullmatch(r"[\w-]+", key) or not (folder / (key + ".end")).exists():
+			panel.unlink(missing_ok=True)
+			return
+		finish_status(pose, folder / (key + ".jsonl"), message, start=True)
 	key, space, message = state.read_text().partition(" ")
 	if not space or not re.fullmatch(r"[\w-]+", key):
+		panel.unlink(missing_ok=True)
 		return
 	source = folder / (key + ".jsonl")
 	fit = source.with_suffix(".fit")
 	try:
 		verify(fit.read_bytes())
 	except Exception:
+		local_only = "upload not requested" in message
 		message = "Export failed - FIT missing or invalid, check History"
+		if local_only:
+			message += " | Tudo upload not requested"
 	else:
-		if fit.with_suffix(".receipt").exists():
+		if confirmed(fit):
 			message = "FIT saved locally | Tudo uploaded"
+		elif fit.with_suffix(".receipt").exists():
+			message = "FIT saved locally | Receipt mismatch - check Tudo and original FIT"
 		elif "Tudo uploaded" in message:
 			message = "FIT saved locally | Tudo receipt missing - check Tudo before retry"
 		elif "upload not requested" in message and not fit.with_suffix(".failed").exists():
 			message = "FIT saved locally | Tudo upload not requested"
 		elif "Uploading to Tudo" in message or "Saving and checking" in message or "Export failed" in message:
 			message = "FIT saved locally | Tudo unconfirmed - check Tudo before retry"
-	finish_status(pose, source, message)
+	finish_status(pose, source, message, start=True)
 
 
 def serve(pose, folder, recorder=None):
@@ -337,15 +405,16 @@ def serve(pose, folder, recorder=None):
 	items = {}
 	refresh = 0
 	jobs = [pose / "finish-job.txt", pose / "history-job.txt"]
-	for job in jobs:
-		job.unlink(missing_ok=True)
 	while True:
 		try:
 			retry_panel(pose)
 			if time.monotonic() >= refresh:
 				items = catalog(folder)
 				lines = [key + " " + label.replace("\n", " ") for key, (_, label) in items.items()]
-				publish(pose / "history.txt", "\n".join(sorted(lines, key=lambda line: line[21:], reverse=True)))
+				try:
+					publish(pose / "history.txt", "\n".join(sorted(lines, key=lambda line: line[21:], reverse=True)))
+				except OSError:
+					print("History list busy", flush=True)
 				refresh = time.monotonic() + 8
 			for job in jobs:
 				if not job.exists():
@@ -354,25 +423,43 @@ def serve(pose, folder, recorder=None):
 				if not value.endswith("!"):
 					continue
 				job.unlink()
-				key, command = value[:-1].split()
+				parts = value[:-1].split()
+				if len(parts) not in (2, 3):
+					continue
+				key, command, *request = parts
+				result_key = key
+				if request and job == jobs[1] and re.fullmatch(r"[0-9]+", request[0]):
+					result_key += "-" + request[0]
 				if command not in ("view", "local", "upload"):
 					continue
 				if job == jobs[0]:
 					source = folder / (key + ".jsonl")
-					if source.parent != folder or not source.with_suffix(".end").exists():
+					state = folder / "last-finish.txt"
+					if source.parent != folder or not state.exists():
+						continue
+					if not state.read_text().startswith(key + " "):
+						continue
+					if not source.with_suffix(".end").exists():
+						finish_status(pose, source, "Export failed - journal interrupted. Use History.")
 						continue
 					def show(message):
 						finish_status(pose, source, message)
 				else:
+					if key not in items:
+						publish(pose / "history-result.txt", result_key + " Ride unavailable. Reopen History.")
+						continue
 					source, label = items[key]
-					if "summary only" in label or "unreadable" in label:
+					if label.endswith(("summary only", "unreadable summary")):
 						command = "view"
 					def show(message):
-						if command != "view" and source.parent == folder:
+						if command != "view" and source.parent == folder and source.suffix == ".jsonl":
 							finish_status(pose, source, message)
-						publish(pose / "history-result.txt", key + " " + message)
+						try:
+							publish(pose / "history-result.txt", result_key + " " + message)
+						except OSError:
+							print("History result busy", flush=True)
 				if recorder and recorder.path and source == recorder.path.resolve():
-					show("End ride in finish panel first")
+					show("Active ride - finish via Save Ride first")
 					continue
 				try:
 					action(source, command, show)

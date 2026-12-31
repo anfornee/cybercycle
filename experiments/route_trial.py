@@ -558,7 +558,7 @@ def _write_route_list(directory, route_path):
 	(directory / "ui-routes.txt").write_text("\n".join(rows) + ("\n" if rows else ""), encoding="ascii", errors="replace")
 
 
-def process_ui_request(directory, route_path, points, *, riding=False):
+def process_ui_request(directory, route_path, points, *, riding=False, capture_only=False):
 	request = directory / "ui-request.txt"
 	if not request.exists():
 		return route_preview.process(directory, route_path, points, load_route, _route_library, riding=riding)
@@ -616,7 +616,12 @@ def process_ui_request(directory, route_path, points, *, riding=False):
 				f"Saved route {dest.name} ({kind}) {distance / 1609.344:.2f} mi +{gain / 0.3048:.0f} ft gain")
 		elif command == "load_route":
 			target = _resolve_load_path(name, route_path)
+			if riding:
+				raise ValueError("End the trial before loading another route")
 			loaded = load_route(target)
+			if capture_only:
+				_write_ui_status(directory, "ok", f"Validated route {target.name}")
+				return route_path, points
 			_write_ui_status(directory, "ok", f"Loaded route {target.name}")
 			_write_route_list(directory, target)
 			print("UI route loaded:", target, flush=True)

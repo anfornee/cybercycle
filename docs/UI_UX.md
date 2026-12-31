@@ -44,7 +44,7 @@ The observer replaces ride.txt with 18 space-separated fields. The HUD accepts l
 | UP FT | Positive elevation changes along the sampled route since joining |
 
 A stationary zero counts during an active climb. Missing power or an explicit stop breaks the rolling window. For position gaps under 0.55 s only workout accounting retains the previous position while fresh power continues. See the [replay](../experiments/PHASE1.md#normalized-power-replay).
-After route completion show the [local FIT prompt](RIDE_TELEMETRY.md#local-fit-pilot) automatically. For a partial ride pause the route before opening CET. End ride and save FIT confirms local export. Keep the private journal for retry.
+[Save Ride](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import) opens on completion once parked. Pause and park for an early finish. With CET closed press F8 or double-click the mounted left stick. Confirm the local FIT or explicitly choose upload. B cancels before confirmation. History keeps the private journal available for recovery.
 
 ## Route library panel (CET overlay)
 
@@ -63,12 +63,7 @@ Loop mode is currently experimental. If end-of-lap reference loss appears, switc
 Names accept letters, numbers, `_` and `-`. Keep the helper running for these actions.
 
 ## Parked Ride History
-Open CET while parked to browse newest first, including with only the Python
-history bridge running. Select a row to inspect the file and missing readings.
-Read the estimated timestamp and confirm before reconstructing older rides.
-Only an upload button starts transfer. The result shows the local file and
-Tudo URL or a retry action. See RIDE_TELEMETRY.md for setup.
-
+While parked with CET closed, open F8 and choose Ride History. The standalone history bridge also supports browsing. CET still shows read-only file details. Check interrupted samples and the account before retrying a transfer. See [Save Ride and History](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import) for the controls.
 
 ### HUD telemetry gaps
 

@@ -15,7 +15,7 @@ Start CyberCycle Ride and choose a helper mode. With CET closed, stop the bike, 
 
 The left trace is the recorded line in local game coordinates. The right chart shows height relative to the start. The red square and the vertical cursor follow the same distance, including on overlapping roads. The cursor begins at the high point. White marks the start and red marks the finish. Closed routes can share these points. The samples simplify the display. The helper loads the full validated JSON path.
 
-**Capture only** lets you browse and validate a route. **Full ride** starts with the launcher's initial route and can replace it while parked. Wait for Loaded, then close. Loading leaves the route trial off. A separate explicit trial toggle is still required. Press refresh after a save, a helper restart or a route edit. If the helper is missing, the selector times out. Save actions remain available in the CET library.
+**Capture only** lets you browse and validate a route. **Full ride** opens the desktop route picker with 6th-street.json preselected when available. Press Enter to use it. F7 can replace the route while parked. Wait for Loaded, then close. Loading leaves the route trial off. A separate explicit trial toggle is still required. Press refresh after a save, a helper restart or a route edit. If the helper is missing, the selector times out. Save actions remain available in the CET library.
 
 ### Installation
 
@@ -29,7 +29,7 @@ For a direct capture-only start, run this from the repository root in PowerShell
 python -B -u .\experiments\ride_launcher.py --capture-only
 ```
 
-Wait for Route library ready. Use Refresh route list to check the connection. Toggle pose capture to start and stop. Save the route before another capture. This mode handles library requests without a starting route, QZ, steering, resistance or FIT recording. Load only validates a selection for this session. Stop with Ctrl+C before opening CyberCycle Ride.lnk for a full ride. CyberCycle Ride.lnk opens a mode picker. Choose Capture only to skip route selection or Full ride for the route, QZ and arming prompts. Cancel or Escape exits. Stop the current session before switching. The installed launcher is local. The tracked copy in `experiments/ride_launcher.py` uses the optional CYBERCYCLE_QZ environment variable for the address suggestion.
+Wait for Route library ready. Use Refresh route list to check the connection. Toggle pose capture to start and stop. Save the route before another capture. This mode handles library requests without a starting route, QZ, steering, resistance or FIT recording. Load only validates a selection for this session. Stop with Ctrl+C before opening CyberCycle Ride.lnk for a full ride. CyberCycle Ride.lnk opens a mode picker. Choose Capture only for the library alone or Full ride for the route, QZ and arming. Cancel or Escape exits. Stop the current session before switching. The installed launcher is local. The tracked copy in `experiments/ride_launcher.py` uses the optional CYBERCYCLE_QZ environment variable for the address suggestion.
 
 ### Optional turns
 
@@ -69,6 +69,6 @@ Stop before saving. Save capture copies the entire appended captures.txt without
 
 The helper must be running for save, load, refresh and lap requests. Wait for acknowledgement before issuing another command. After three seconds without a response check the launcher. The single request file can be replaced by another command. Save before starting another capture, even a brief one. A failed trace in an older session is ignored. Open paths stretched past 1.01 m by smoothing are resampled and checked before export. The current 30,001-point loader, 35-minute recorder and 30-minute trial constrain long courses.
 
-### Full ride picker after restart
+### Full ride after restart
 
-Full ride opens exports when present. Browse to local-data for older routes. The picker starts there if exports is missing.
+If `local-data/6th-street.json` exists, the picker preselects it even when exports contains other courses. Otherwise browse for a saved JSON route. With an empty library, start Capture only and follow the [capture steps](#capture-only) before switching modes. The route stays private.

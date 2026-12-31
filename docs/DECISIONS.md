@@ -236,4 +236,16 @@ Keep the latest finish result beside private rides. Restore from verified FIT an
 
 ### Full ride picker after restart
 
-Start Full ride in exports to match the save destination. Keep native file browsing for older routes.
+The initial picker fix opened exports to match the save destination. The 6th Street default below supersedes that choice. Keep native file browsing for older routes.
+
+## Parked ride saving and restart recovery
+
+Keep the ride ID stable across naming, export and retry. Store the local display name separately. Reconcile the last requested ride with verified FIT and receipt on startup. Treat an upload marker as uncertainty. Require a new explicit confirmation for transfer. Keep the parked popup independent of route browsing and the CET overlay.
+
+## Keyboard ride names
+
+Route keyboard characters through the topmost Save Ride popup only while Ride name is selected. Keep the controller picker. Accepting the draft returns to local save with a separate confirmation.
+
+## Full ride and Save Ride follow-up
+
+Keep the desktop picker and use the private 6th Street route as the default when present. The launcher passes the selected file directly to the trial, HUD and FIT recorder. Capture only validates in-game selections. Preserve the separate rider toggle.

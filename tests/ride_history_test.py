@@ -26,6 +26,7 @@ class HistoryTest(unittest.TestCase):
 			(self.root / "save-fit.txt").write_text(path.stem + " local")
 			recorder.panel(self.root)
 			self.assertEqual((self.root / "finish-job.txt").read_text(), path.stem + " local!")
+			(self.root / "finish-job.txt").unlink()
 		return path
 
 	@patch("experiments.ride_history.upload")
@@ -117,3 +118,132 @@ class HistoryTest(unittest.TestCase):
 		self.assertTrue(all("power" not in row and "cadence" not in row for row in rows))
 		action(path, "local", self.messages.append)
 		self.assertTrue(path.with_suffix(".fit").exists(), self.messages)
+
+	@patch("experiments.ride_history.upload")
+	def test_pre_checkpoint_stuck_panel(self, send):
+		import hashlib
+		from experiments.ride_history import restore_finish
+		first = self.ride(False)
+		last = self.ride(False)
+		action(last, "local", self.messages.append)
+		fit = last.with_suffix(".fit")
+		digest = hashlib.sha256(fit.read_bytes()).hexdigest()
+		panel = self.root / "finish.txt"
+		(self.folder / "last-finish.txt").unlink()
+		panel.write_text(f"result {last.stem} Saving and checking FIT...")
+		fit.with_suffix(".receipt").write_text("https://example.org/rides/cybercycle-" + digest)
+		restore_finish(self.root, self.folder)
+		self.assertIn(last.stem + " FIT saved locally | Tudo uploaded", panel.read_text())
+		self.assertNotIn(first.stem, panel.read_text())
+		action(last, "upload", self.messages.append)
+		fit.with_suffix(".receipt").write_text("https://example.org/rides/cybercycle-wrong")
+		action(last, "upload", self.messages.append)
+		self.assertIn("mismatch", self.messages[-1])
+		send.assert_not_called()
+
+	@patch("experiments.ride_history.upload")
+	def test_interrupted_queue_and_selected_recovery(self, send):
+		from experiments.ride_history import restore_finish
+		path = self.ride(True)
+		panel = self.root / "finish.txt"
+		restore_finish(self.root, self.folder)
+		self.assertIn("Export failed", panel.read_text())
+		action(path, "local", self.messages.append)
+		restore_finish(self.root, self.folder)
+		self.assertIn("upload not requested", panel.read_text())
+		paused = self.ride()
+		panel.write_text(f"ready {paused.stem} Paused")
+		restore_finish(self.root, self.folder)
+		self.assertIn(paused.stem, panel.read_text())
+		self.assertIn("interrupted", panel.read_text())
+		self.assertFalse(paused.with_suffix(".fit").exists())
+		send.assert_not_called()
+
+	@patch("experiments.ride_history.upload")
+	def test_controller_name_and_cancel(self, send):
+		from experiments.ride_history import restore_finish, ride_name
+		r = Recorder(self.folder, [[0, 0, 10]] * 10, "Hill")
+		r.sample(1760000000, 0, None, 72, 3, 1)
+		r.sample(1760000001, 3, 100, 71, 3, 1)
+		r.pause(True)
+		path = r.path
+		r.panel(self.root)
+		self.assertFalse(path.with_suffix(".end").exists())
+		self.assertEqual(ride_name(path), path.stem)
+		request = self.root / "save-fit.txt"
+		for invalid in ("../x", "a" * 41, "-bad"):
+			request.write_text(path.stem + " upload " + invalid)
+			r.panel(self.root)
+			self.assertIn("Invalid name", (self.root / "finish.txt").read_text())
+			self.assertFalse(path.with_suffix(".name").exists())
+			self.assertFalse((self.root / "finish-job.txt").exists())
+		request.write_text("@" + path.stem + " upload Hill")
+		r.panel(self.root)
+		self.assertFalse((self.root / "finish-job.txt").exists())
+		request.write_text("@" + path.stem + " local Hill - 7!")
+		r.panel(self.root)
+		self.assertIn("Hill - 7", summary(path))
+		action(path, "local", self.messages.append)
+		restore_finish(self.root, self.folder)
+		self.assertIn("Hill - 7", (self.root / "finish.txt").read_text())
+		send.assert_not_called()
+
+	@patch("experiments.ride_history.upload")
+	def test_history_locked_during_export(self, send):
+		from experiments import ride_history
+		path = self.ride(False)
+		key = next(k for k, (source, _) in catalog(self.folder).items() if source == path)
+
+		def queue(_):
+			(self.root / "history-job.txt").write_text(key + " local 123!")
+			if path.with_suffix(".fit").exists():
+				raise StopIteration
+		with patch.object(ride_history, "publish", side_effect=PermissionError()), patch.object(ride_history.time, "sleep", side_effect=queue):
+			with self.assertRaises(StopIteration):
+				ride_history.serve(self.root, self.folder)
+		self.assertIn("FIT saved locally", (self.root / "finish.txt").read_text())
+		send.assert_not_called()
+
+
+	@patch("experiments.ride_history.upload")
+	def test_busy_receipt_preserves_acknowledgment(self, send):
+		import hashlib
+		path = self.ride(True)
+		action(path, "local", self.messages.append)
+		fit = path.with_suffix(".fit")
+		send.return_value = "https://example.org/rides/cybercycle-" + hashlib.sha256(fit.read_bytes()).hexdigest()
+		with patch("experiments.ride_history.publish", side_effect=PermissionError()):
+			action(path, "upload", self.messages.append)
+		self.assertIn("confirmed", self.messages[-1])
+		action(path, "upload", self.messages.append)
+		self.assertIn("uploaded", self.messages[-1])
+		send.assert_called_once()
+
+	@patch("experiments.ride_history.upload")
+	def test_duplicate_controller_request_while_job_pending(self, send):
+		first = self.ride(False)
+		job = self.root / "finish-job.txt"
+		job.write_text(first.stem + " local!")
+		r = Recorder(self.folder, [[0, 0, 10]] * 10)
+		r.sample(1760000000, 0, 100, 71, 3, 1)
+		r.pause()
+		path = r.path
+		(self.root / "save-fit.txt").write_text(path.stem + " local")
+		r.panel(self.root)
+		self.assertEqual(job.read_text(), first.stem + " local!")
+		job.unlink()
+		r.panel(self.root)
+		self.assertEqual(job.read_text(), path.stem + " local!")
+		send.assert_not_called()
+
+	@patch("experiments.ride_history.upload")
+	def test_restart_discards_pending_transfers(self, send):
+		from experiments.ride_history import restore_finish
+		source = self.ride(False)
+		for name in ("save-fit.txt", "finish-job.txt", "history-job.txt"):
+			(self.root / name).write_text(source.stem + " upload!")
+		restore_finish(self.root, self.folder)
+		for name in ("save-fit.txt", "finish-job.txt", "history-job.txt"):
+			self.assertFalse((self.root / name).exists())
+		self.assertTrue(source.exists())
+		send.assert_not_called()

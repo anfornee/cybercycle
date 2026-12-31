@@ -3,6 +3,9 @@ import Codeware.UI.*
 // Keep input in the game session. CET polls this mailbox on its main thread.
 public class CyberCycleRouteInput extends ScriptableSystem {
 	private let command: String;
+	private let keys: array<String>;
+	private let leftShift: Bool;
+	private let rightShift: Bool;
 	private let scrubKey: EInputKey;
 	private let scrub: String;
 	private let popup: ref<CyberCycleRoutePopup>;
@@ -11,18 +14,89 @@ public class CyberCycleRouteInput extends ScriptableSystem {
 		GameInstance.GetCallbackSystem().RegisterCallback(n"Input/Key", this, n"OnRouteKey");
 	}
 
+	private func NameCharacter(key: EInputKey) -> String {
+		switch key {
+			case EInputKey.IK_A: return "A";
+			case EInputKey.IK_B: return "B";
+			case EInputKey.IK_C: return "C";
+			case EInputKey.IK_D: return "D";
+			case EInputKey.IK_E: return "E";
+			case EInputKey.IK_F: return "F";
+			case EInputKey.IK_G: return "G";
+			case EInputKey.IK_H: return "H";
+			case EInputKey.IK_I: return "I";
+			case EInputKey.IK_J: return "J";
+			case EInputKey.IK_K: return "K";
+			case EInputKey.IK_L: return "L";
+			case EInputKey.IK_M: return "M";
+			case EInputKey.IK_N: return "N";
+			case EInputKey.IK_O: return "O";
+			case EInputKey.IK_P: return "P";
+			case EInputKey.IK_Q: return "Q";
+			case EInputKey.IK_R: return "R";
+			case EInputKey.IK_S: return "S";
+			case EInputKey.IK_T: return "T";
+			case EInputKey.IK_U: return "U";
+			case EInputKey.IK_V: return "V";
+			case EInputKey.IK_W: return "W";
+			case EInputKey.IK_X: return "X";
+			case EInputKey.IK_Y: return "Y";
+			case EInputKey.IK_Z: return "Z";
+			case EInputKey.IK_0: return "0";
+			case EInputKey.IK_1: return "1";
+			case EInputKey.IK_2: return "2";
+			case EInputKey.IK_3: return "3";
+			case EInputKey.IK_4: return "4";
+			case EInputKey.IK_5: return "5";
+			case EInputKey.IK_6: return "6";
+			case EInputKey.IK_7: return "7";
+			case EInputKey.IK_8: return "8";
+			case EInputKey.IK_9: return "9";
+			case EInputKey.IK_Space: return " ";
+			case EInputKey.IK_Minus: return "-";
+			case EInputKey.IK_NumMinus: return "-";
+		}
+		return "";
+	}
+
+	private func NameKey(key: EInputKey, press: Bool) -> Bool {
+		let character: String;
+		if Equals(key, EInputKey.IK_Enter) {
+			if !press { ArrayPush(this.keys, "done"); }
+			return true;
+		}
+		if !press { return false; }
+		if Equals(key, EInputKey.IK_Backspace) {
+			ArrayPush(this.keys, "prev");
+			return true;
+		}
+		character = this.NameCharacter(key);
+		if Equals(character, "") { return false; }
+		if this.leftShift || this.rightShift {
+			ArrayPush(this.keys, "upper:" + character);
+		} else {
+			ArrayPush(this.keys, "type:" + character);
+		}
+		return true;
+	}
+
 	private cb func OnRouteKey(evt: ref<KeyInputEvent>) {
 		let key = evt.GetKey();
 		let press = Equals(evt.GetAction(), EInputAction.IACT_Press);
 		let release = Equals(evt.GetAction(), EInputAction.IACT_Release);
 		if !press && !release { return; }
+		if Equals(key, EInputKey.IK_LShift) { this.leftShift = press; }
+		if Equals(key, EInputKey.IK_RShift) { this.rightShift = press; }
 		if release && Equals(key, this.scrubKey) { this.scrub = ""; }
 		if !this.Visible() {
+			if press && Equals(key, EInputKey.IK_F8) { this.command = "rides"; }
+			if release && Equals(key, EInputKey.IK_Pad_LeftThumb) { this.command = "rideStick"; }
 			if press && Equals(key, EInputKey.IK_F7) { this.command = "open"; }
 			if release && Equals(key, EInputKey.IK_Pad_RightThumb) { this.command = "stick"; }
 			return;
 		}
 		if !this.popup.Topmost() { this.scrub = ""; return; }
+		if this.popup.naming && this.NameKey(key, press) { return; }
 		if release {
 			if Equals(key, EInputKey.IK_Pad_A_CROSS) || Equals(key, EInputKey.IK_Enter) {
 				this.command = "accept";
@@ -53,7 +127,14 @@ public class CyberCycleRouteInput extends ScriptableSystem {
 	}
 
 	public func TakeCommand() -> String {
-		let value = this.command;
+		let value: String;
+		if this.Visible() && this.popup.Topmost() && this.popup.naming && ArraySize(this.keys) > 0 {
+			value = this.keys[0];
+			ArrayErase(this.keys, 0);
+			return value;
+		}
+		ArrayClear(this.keys);
+		value = this.command;
 		this.command = "";
 		return value;
 	}
@@ -78,6 +159,8 @@ public class CyberCycleRouteInput extends ScriptableSystem {
 
 public class CyberCycleRoutePopup extends InGamePopup {
 	public let ready: Bool;
+	public let naming: Bool;
+
 	private let board: ref<inkCanvas>;
 	private let marker: ref<inkRectangle>;
 	private let crosshair: ref<inkRectangle>;
@@ -85,12 +168,17 @@ public class CyberCycleRoutePopup extends InGamePopup {
 	private let reading: ref<inkText>;
 	private let statusLine: ref<inkText>;
 
+	public func SetNameInput(enabled: Bool) {
+		this.naming = enabled;
+	}
+
 	protected cb func OnShow() {
 		super.OnShow();
 		this.ready = true;
 	}
 
 	protected cb func OnHide() {
+		this.naming = false;
 		this.ready = false;
 		super.OnHide();
 	}

@@ -584,3 +584,15 @@ Rider-reported tests on Windows with CET and an owned motorcycle. The nearby mou
 ### Full ride picker after restart
 
 Python 3.14.0 on Windows. Run python -B -m unittest discover -s tests -p ride_launcher_test.py. Mock dialogs and game discovery. Expected and observed the legacy fallback and exact selected path with duplicate filenames. Temporary files auto-clean. Native dialog and live startup remain unverified.
+
+## Parked ride saving and restart recovery
+
+Python 3.14 on Windows, temporary journals, mocked transfers and simulated busy files. Run python -B -m unittest discover -s tests -p "ride_*test.py". Expect verified local output even with a locked panel or History, recovery of the last result, and no automatic resend. Passed offline. A temporary Lua popup simulation covered completion, cancellation, naming and history. Temporary fixtures clean up on exit. Parked controller input, focus and layout need game verification.
+
+## Keyboard ride names
+
+Offline naming check on Windows with Lua 5.1 and REDscript 1.0.6. Compile the route input with Codeware in a temporary cache and mock popup commands against a temporary folder. Expected and observed ordered text, undo on Esc, controller edits and no save until separate confirmation. Remove temporary files. Physical keyboard focus and game shortcuts need a parked check.
+
+## Full ride and Save Ride follow-up
+
+Windows, Python 3.14. Run python -B -m unittest discover -s tests -p "ride_*test.py" with temporary journals, mocked uploads and a mocked desktop picker. The picker should preselect 6th Street even with other exports. The recorder should restore local results without resending. Both passed. Temporary folders clean up on exit. The rider confirmed Save Ride, History and a short transfer in game. Keyboard input, automatic completion and restart display remain parked checks.

@@ -807,8 +807,8 @@ end
 
 local rideOverlay = false
 
-local function parkedForSelector()
-	if rideOverlay or recording or routeTrial or pausedVehicle or window or recovery or (routeUi.waiting and routeUi.waiting < 3) then
+local function parkedForSelector(saving)
+	if rideOverlay or recording or routeTrial or (pausedVehicle and not saving) or window or recovery or (routeUi.waiting and routeUi.waiting < 3) then
 		return false
 	end
 	local player = Game.GetPlayer()
@@ -842,6 +842,7 @@ registerForEvent("onUpdate", function(dt)
 		notice.remaining = notice.remaining - dt
 		if notice.remaining <= 0 then notice = nil end
 	end
+	selector.finish = finishRow
 	selector.update(dt, parkedForSelector, feedback)
 	finishPoll = finishPoll + dt
 	routeStatusPoll = routeStatusPoll + dt
@@ -851,10 +852,11 @@ registerForEvent("onUpdate", function(dt)
 	if finishPoll >= 0.25 then
 		finishPoll = 0
 		local file = io.open("finish.txt", "r")
-		finishRow = nil
 		if file then
-			finishRow = file:read("*l")
+			finishRow = file:read("*l") or finishRow
 			file:close()
+		else
+			finishRow = nil
 		end
 	end
 	if routeUi.waiting then routeUi.waiting = routeUi.waiting + dt end
@@ -985,28 +987,10 @@ registerForEvent("onUpdate", function(dt)
 end)
 
 -- The route helper remains responsible for releasing inputs and load.
--- This panel sends only a save request, scoped to one parked ride.
+-- CET retains read-only ride details. Save actions belong to the parked popup.
 registerForEvent("onOverlayClose", function() rideOverlay = false end)
 
-local selectedRide, historyResult, confirmRide, previousResult
-local function rideRequest(path, key, label, action)
-	if key and ImGui.Button(label) then
-		local file = io.open(path, "w")
-		if file then
-			file:write(key .. " " .. action .. (path == "save-fit.txt" and "" or "!") .. "\n")
-			file:close()
-			if path == "history-job.txt" then
-				local old = io.open("history-result.txt", "r")
-				previousResult = old and old:read("*l")
-				if old then old:close() end
-			end
-			historyResult = action == "upload" and "Saving before upload..." or "Reading local ride..."
-			return true
-		end
-		historyResult = "Cannot write local request"
-	end
-end
-
+local selectedRide, historyResult, previousResult
 local function drawHistory()
 	local visible = ImGui.Begin("Ride History", ImGuiWindowFlags.AlwaysAutoResize)
 	if visible then
@@ -1030,27 +1014,14 @@ local function drawHistory()
 				end
 			end
 			ImGui.TextWrapped(historyResult or "")
-			local label = selectedRide.label
-			if not label:find("summary only") then
-				if (label:find("interrupted") or label:find("reconstructed")) and label:find("journal") and not confirmRide then
-					if historyResult and historyResult:find(" | ") and not historyResult:find("ambiguous") and not historyResult:find("Could not read") then
-						if ImGui.Button("Confirm recovery from recorded samples") then confirmRide = true end
-					end
-				else
-					rideRequest("history-job.txt", selectedRide.key, "Export FIT", "local")
-					if not label:find("uploaded") then
-						local retry = historyResult and historyResult:find("retry")
-						rideRequest("history-job.txt", selectedRide.key, retry and "Retry upload" or "Upload to Tudo", "upload")
-					end
-				end
-			end
+			ImGui.Text("Close CET and press F8 for save and upload options.")
 		else
 			ImGui.BeginChild("Local rides", 760, 300, false, ImGuiWindowFlags.HorizontalScrollbar)
 			for line in list:lines() do
 				local key, label = line:match("^(%x+) (.+)$")
 				if key and ImGui.Button(label .. "##" .. key) then
 					selectedRide = {key = key, label = label}
-					confirmRide = false
+
 					previousResult = nil
 					local file = io.open("history-job.txt", "w")
 					if file then
@@ -1070,31 +1041,6 @@ end
 registerForEvent("onDraw", function()
 	if selector.active then return end
 	local width, height = GetDisplayResolution()
-	if not routeTrial and finishRow then
-		local state, key, title = finishRow:match("^(%a+) ([%w%-]+) (.+)$")
-		if key and (rideOverlay or title:find("^Route complete")) then
-			ImGui.SetNextWindowPos(width / 2, height * 0.72, ImGuiCond.Always, 0.5, 0)
-			local visible = ImGui.Begin("CyberCycle  /  Ride", ImGuiWindowFlags.AlwaysAutoResize + ImGuiWindowFlags.NoSavedSettings + ImGuiWindowFlags.NoCollapse)
-			if visible then
-				ImGui.TextWrapped(title)
-				if state == "result" and rideOverlay and title:find("retry") then
-					rideRequest("finish-job.txt", key, "Retry upload", "upload")
-				end
-				if state == "result" and title:find("Export failed") then
-					rideRequest("finish-job.txt", key, "Retry export", "local")
-				end
-				if state == "ready" then
-					if rideOverlay then
-						rideRequest("save-fit.txt", key, "Save FIT locally", "local")
-						rideRequest("save-fit.txt", key, "Save & upload to Tudo", "upload")
-					else
-						ImGui.Text("Open CET to save your FIT file")
-					end
-				end
-			end
-			ImGui.End()
-		end
-	end
 	if not rideOverlay then return end
 	if not routeTrial then drawHistory() end
 	ImGui.SetNextWindowPos(width * 0.05, height * 0.08, ImGuiCond.Always, 0, 0)

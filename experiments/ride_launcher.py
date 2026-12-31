@@ -70,9 +70,12 @@ def session(route, pid, url, game_handle):
 	print("Check HUD watts, RPM and bike load. Keep AutoDrive off. Toggle the route yourself.")
 	print("Wait for the FIT result before stopping. Park and toggle off before pressing Ctrl+C here.")
 	os.environ["TUDO_URL"] = "https://tudo-delta.vercel.app"
+	private.mkdir(exist_ok=True)
 	children = []
 	with log.open("xb") as output, errors.open("xb") as err:
 		try:
+			output.write(f"QZ: {url}\n".encode("ascii"))
+			output.flush()
 			helper = subprocess.Popen(commands(route, pid, url, log, 0)[0], stdout=output, stderr=err, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
 			children.append(helper)
 			_, observer, recorder = commands(route, pid, url, log, helper.pid)
@@ -105,7 +108,7 @@ def capture_only():
 	print("Capture only | Route library ready. Close this window to stop.")
 	while True:
 		if (pose / "ui-request.txt").exists() or (pose / "selector-request.txt").exists():
-			route_trial.process_ui_request(pose, None, [])
+			route_trial.process_ui_request(pose, None, [], capture_only=True)
 			print("Library request processed", flush=True)
 		time.sleep(0.15)
 
@@ -146,10 +149,8 @@ def choose_mode(window):
 def main():
 	os.chdir(repo)
 	if "--check" in sys.argv:
-		load = check()
-	if "--check" in sys.argv:
+		check()
 		route = private / "6th-street.json"
-		print("Offline check:", len(load(route)), "route points")
 		for cmd in commands(route, "123", "dircon://" + endpoint, private / "test.log", 456):
 			print(Path(cmd[3]).name, route in cmd)
 		return
@@ -173,11 +174,11 @@ def main():
 		return capture_only()
 	load = check()
 	pid = game_pid()
-	directory = repo / "exports"
-	if not directory.is_dir():
-		directory = private
-	selected = filedialog.askopenfilename(parent=window, title="CyberCycle | Choose your sampled route",
-										initialdir=directory, filetypes=[("Ride route", "*.json")])
+	default = private / "6th-street.json"
+	folder = private if default.is_file() else repo / "exports"
+	selected = filedialog.askopenfilename(parent=window, title="CyberCycle | Choose your route",
+		initialdir=folder, initialfile=default.name if default.is_file() else "",
+		filetypes=[("Ride route", "*.json")])
 	if not selected:
 		return
 	route = Path(selected)

@@ -8,13 +8,13 @@ Plan FIT export after checking SDK terms and field semantics. Use modeled distan
 
 ## Local FIT pilot
 
-From the repository root install the optional Garmin encoder with python -m pip install garmin-fit-sdk==21.225.0. Review the [Garmin SDK terms](https://developer.garmin.com/fit/overview/) before use. The independent tests also use fitdecode==0.11.0. Install the updated CyberCyclePose while the game is closed. Keep the live HUD observer running as described in [UI setup](UI_UX.md#live-climb-hud).
+From the repository root install the optional Garmin encoder with python -m pip install garmin-fit-sdk==21.225.0. Review the [Garmin SDK terms](https://developer.garmin.com/fit/overview/) before use. The independent tests also use fitdecode==0.11.0. With the game closed, update both CyberCyclePose Lua files and CyberCycleRoutes.reds together using the [popup setup](ROUTE_BUILDER.md#installation). Restart the game fully for keyboard input. CET reload alone only refreshes Lua. Keep the live HUD observer running as described in [UI setup](UI_UX.md#live-climb-hud).
 
 ~~~powershell
 python -B -u experiments/ride_fit.py --pose $modDir --hud $hudDir --route $route
 ~~~
 
-Use one recorder and the identical sampled JSON route as the helper. Start it before toggling the ride. Live steering and a fresh HUD row start one-second recording. The recorder observes local files. Its history worker can upload on request. For an early finish, toggle the route off, check the bike load and open CET while parked. Resume before saving to keep the same ride. Completion displays a prompt automatically. Open CET to confirm Save FIT locally or Save & upload to Tudo. After saving, the next ride gets a new journal. Save before switching routes or sessions.
+Use one recorder and the identical sampled JSON route as the helper. Start it before toggling the ride. Live steering and a fresh HUD row start one-second recording. The recorder observes local files. Its history worker can upload on request. For an early finish, toggle off and park. Resume before saving to keep the same ride. Completion opens Save Ride once parked. After saving, the next ride gets a new journal. Save before switching routes or sessions.
 
 Private journals and FIT files stay in local-data/rides. After interruption, run python -B experiments/ride_fit.py --recover PATH_TO_JSONL with a complete journal. Retain the original on errors. Confirm recovery in History for an interrupted final line. Use a fresh recorder for a different route. Stop the recorder with Ctrl+C when parked.
 
@@ -36,20 +36,18 @@ Use the existing RideRouteSection, RideRouteMap and MapLibre styles prop for a N
 
 ## Ride History and explicit Tudo import
 
-Install the updated CyberCyclePose while the game is closed. Run the recorder
+With the game closed, update both CyberCyclePose Lua files and CyberCycleRoutes.reds together using the [popup setup](ROUTE_BUILDER.md#installation). Restart the game fully for keyboard input. CET reload alone only refreshes Lua. Run the recorder
 command above from the CyberCycle root. It includes the background history
 worker. For browsing alone stop the recorder and run
 `python -B experiments/ride_fit.py --history --pose $modDir`. Use one bridge.
 The standalone command needs only the CET mod directory. No route, controller,
-helper, HUD, bike or account is required to browse. Open CET while parked.
-Choose a row in Ride History to see its location and details. Allow up to eight
-seconds for list refresh. Existing standalone FIT details populate on selection.
+helper, HUD, bike or account is required to browse. Open Save Ride while parked with CET closed. Press F8 or double-click the left stick while mounted within 450 ms. The right stick still opens the route finder.
 
-Completion prompts automatically. For a partial ride toggle off, park and open
-CET. Save FIT locally ends the journal and verifies the FIT. Save & upload to Tudo
-adds one explicit transfer of those bytes. Export FIT and Upload to Tudo in
-history use the same worker. Upload failure leaves the journal and FIT intact.
-Retry from history after a restart. Receipts beside FIT files retain ride URLs.
+- Use up/down to choose. Highlight Ride name and type directly. Shift capitalizes, Backspace deletes, Enter accepts the draft and Esc restores the previous name. Saving requires a separate confirmation. On the controller, left/right changes character, A adds and LB removes. Start with a letter or number and use up to 40 ASCII letters, digits, spaces or hyphens. Blank uses the generated ride ID. The private .name label appears in History and the result. Journal, FIT and receipt keep the same file stem. Tudo receives the original FIT bytes.
+- Choose local save to close the journal and verify a FIT offline. Only the Tudo choice requests transfer. A confirms the displayed choice. B cancels the question or exits. Closing after confirmation leaves the job running.
+- In Ride History choose by date and name, then verify or recover locally before retrying. Allow eight seconds for refresh. Review interrupted or reconstructed samples before accepting. For an uncertain upload check the paired account before confirming a retry. Preserve the original FIT. Receipt mismatch blocks transfer.
+- If the helper stops responding, restart it and reopen Save Ride. The helper checks local evidence and drops queued transfers. If a capture was interrupted before a request, find its journal in History. CET retains read-only details.
+
 Keep the private folder and receipt together. Re-uploading identical bytes to the
 same user returns the same direct import. Manual uploads use separate IDs.
 
