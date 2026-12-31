@@ -18,7 +18,7 @@ The rider got back on course and started a fresh capture, but resistance stayed 
 
 - **Steering and overlaps.** Review the tight correction into a divider separately from the later stops at overlapping route sections. Check that the follower stays on the intended leg through crossings. When recording, stay near the road centre and take wider turns clear of curbs and obstacles.
 - **Ride naming.** Implemented. Type directly or use the controller picker. Blank uses the ride ID. Verify keyboard focus and cancellation while parked.
-- **Road visibility.** Move the central metrics panel to the bottom and reduce its height slightly. Hide continuous alignment by default and offer a helper toggle for testing. Keep capture messages visible and show position or heading guidance whenever alignment blocks a start.
+- **Road visibility accepted in game.** The rider confirmed the bottom metrics and left Route stack after CET reload. [Live HUD check](../experiments/PHASE1.md#live-hud-check). Live NP timing and gap recovery still need confirmation.
 
 ## Milestone status
 

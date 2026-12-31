@@ -596,3 +596,17 @@ Offline naming check on Windows with Lua 5.1 and REDscript 1.0.6. Compile the ro
 ## Full ride and Save Ride follow-up
 
 Windows, Python 3.14. Run python -B -m unittest discover -s tests -p "ride_*test.py" with temporary journals, mocked uploads and a mocked desktop picker. The picker should preselect 6th Street even with other exports. The recorder should restore local results without resending. Both passed. Temporary folders clean up on exit. The rider confirmed Save Ride, History and a short transfer in game. Keyboard input, automatic completion and restart display remain parked checks.
+
+### Bottom HUD replay
+
+On db15983 with local HUD edits, use Python -B and OBS Lua 5.1 with mocked CET callbacks, ImGui, process wait, clock and QZ bridge. Feed a temporary three-point route, active Steering lap status and 200 W at one-second intervals through climb_hud.mirror. Read each ride.txt sequence via HUD onUpdate and onDraw. Expected and observed NP W -- at elapsed 29 and 200 at 30. One stale power sample retained 200. A Parked rejoin at log entry reset NP to -- through 29 seconds and restored 200 at 30. A frozen sequence blanked after 0.7 seconds. Existing feed tests cover stops, missing watts and brief pose gaps.
+
+Mock Pose returned RES OFF and bend cues without line offset, restored offset on toggle and showed ALIGN BIKE while disabled. At 1920×1080, 3440×1440 and 5120×1440 the ride rectangle stayed centered and inside the screen. In 1481×704 design units it spans x 360.5–1120.5 or has more side clearance on wider screens. Side panels end at x 176 and begin at width minus 190. Check actual font widths, native overlays and wrapped cues in CET. Temporary fixture files were discarded.
+
+### Left column replay
+
+Repeated the bottom HUD mock with capture totals enabled at 2548x1423, 1920x1080, 3440x1440 and 5120x1440. All five panels occupied the expected left edge positions (0, 148, 308, 338, 429 scaled units). Capture ends at 484. The centered ride panel starts at or beyond x 360.5, clear of the 190-wide column. Verify native game icons while parked.
+
+### Live HUD check
+
+The rider accepted the bottom panel and confirmed the left Route stack after reloading CET with the updated HUD and Pose. The previous right panel covered objective text. Live NP timing, gap recovery and the alignment hotkey were not individually reported.

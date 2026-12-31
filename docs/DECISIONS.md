@@ -249,3 +249,9 @@ Route keyboard characters through the topmost Save Ride popup only while Ride na
 ## Full ride and Save Ride follow-up
 
 Keep the desktop picker and use the private 6th Street route as the default when present. The launcher passes the selected file directly to the trial, HUD and FIT recorder. Capture only validates in-game selections. Preserve the separate rider toggle.
+
+Use one session-only Pose hotkey for both alignment displays. Filter routine line cues at display time so the observer and steering still receive the complete route status. Keep the existing font sizes and compress vertical spacing.
+
+Place Route between Workout and Resistance on the left to avoid covering objective text beneath the minimap. Keep the full route width for checkpoint counts.
+
+Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.

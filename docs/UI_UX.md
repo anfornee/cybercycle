@@ -25,6 +25,13 @@ Use synthetic data first. Compare the [successful descent](../experiments/PHASE1
 
 Copy [CyberCycleHUD](../game-mod/CyberCycleHUD/init.lua) into the CET mods directory as CyberCycleHUD/init.lua alongside CyberCyclePose. Reload all mods while parked before starting capture. Bind **CyberCycle: toggle live HUD** to hide or show the panels. The simulated preview was retired.
 
+The left column stacks Workout, Route, Resistance, Load and optional Capture at a shared width of 190 scaled units. The right side is clear for the minimap and objectives.
+
+The ride panel sits bottom center, 12 scaled units above the edge. Its base height is 154, down from 166. Notices grow upward. Bind **CyberCycle: toggle alignment helper** in CET to show line offset and direction during testing. Toggle again to hide them. Pose defaults to hidden on reload. ALIGN BIKE corrections, capture feedback, steering warnings and resistance status stay available. The separate fallback guide follows the same setting for routine alignment.
+
+NP W uses field 16. A gap breaks the rolling window but retains earned workout NP. A frozen sequence blanks the display at 0.65 seconds. A new workout starts with blank NP.
+
+
 Start one [route helper](HARDWARE_INTEGRATION.md#local-ride-profile) with its unbuffered stdout redirected to a fresh private log. From the repository root, use the same sampled route, QZ endpoint and helper process ID. Set $hudDir to the installed CyberCycleHUD folder.
 
 ~~~powershell
@@ -76,3 +83,5 @@ The CET HUD retains speed, route position and grade for up to 450 ms during shor
 ## Simulator guidance row
 
 The main ride panel adds a context row below pace and steering. Start and stop notices last four seconds. An alignment rejection keeps the move, distance and heading visible until the rider retries or ends capture. Additional cues wrap onto a second row. Check ALIGN BIKE while parked. MANUAL STEERING includes the stop or resume reason. With the simulator hidden, the game warning and separate guide remain available.
+
+Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.

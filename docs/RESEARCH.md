@@ -269,3 +269,9 @@ The single route command slot can overwrite rapid keystrokes. The name editor qu
 ## Full ride and Save Ride follow-up
 
 The first and last partial saves had matching local receipts. The rider later reported a successful short ride, save and explicit Tudo import using the new popup. Reopening QZ preceded successful riding. The connection refusal cause remains unknown.
+
+[Bottom HUD replay](../experiments/PHASE1.md#bottom-hud-replay) traced observer field 16 to the NP W label. A stale power sample preserved completed windows. Parked rejoin cleared them.
+
+The rider screenshot showed Route overlapping the objective beneath the minimap. See the [left column replay](../experiments/PHASE1.md#left-column-replay).
+
+Retain the bottom ride panel and left Route stack following the [rider check](../experiments/PHASE1.md#live-hud-check) after CET reload.

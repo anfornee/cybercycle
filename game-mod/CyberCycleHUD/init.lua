@@ -157,7 +157,7 @@ local function render()
 		local n = tonumber(v[i])
 		if n then return string.format(pattern, n * (factor or 1)) end
 	end
-	panel("Workout", 0, 0, 176, 145, navy, function()
+	panel("Workout", 0, 0, 190, 145, navy, function()
 		label(11, 6, 17, "CYBERCYCLE", cyan)
 		label(133, 9, 11, "2077", white)
 		label(11, 26, 12, riding and "LIVE RIDE" or "WAITING", amber)
@@ -167,10 +167,10 @@ local function render()
 		end
 	end)
 	local accent = armed and cyan or coral
-	panel("Resistance", 0, 148 * scale, 176, 30, accent, function()
+	panel("Resistance", 0, 308 * scale, 190, 30, accent, function()
 		label(8, 5, 18, armed and "RES ARMED" or (v[7] and "RES OFF" or "RES UNKNOWN"), navy)
 	end)
-	panel("Load", 0, 178 * scale, 176, 88, navy, function()
+	panel("Load", 0, 338 * scale, 190, 88, navy, function()
 		label(9, 3, 15, armed and "ARMED" or (v[7] and "DISARMED" or "CHECK BIKE"), white)
 		label(9, 24, 12, "LAST SENT   " .. (v[8] or "--"))
 		label(9, 40, 12, v[7] == "OFF" and "RESTART TO REARM" or "PHYSICAL    N/A")
@@ -179,7 +179,7 @@ local function render()
 	if available and pose and pose.captureStatus then
 		local totals, problem = pose.captureStatus()
 		if totals then
-			panel("Capture", 0, 269 * scale, 176, 55, navy, function()
+			panel("Capture", 0, 429 * scale, 190, 55, navy, function()
 				label(11, 6, 13, problem and "FROZEN / " .. problem or "RECORDING", problem and coral or cyan)
 				label(11, 26, 15, totals, white)
 			end)
@@ -189,8 +189,8 @@ local function render()
 	if available and pose and pose.rideNotice then category, message, tone = pose.rideNotice() end
 	local manual = category == "MANUAL STEERING" or category == "ALIGN BIKE"
 	local rows = message and guidanceRows(message) or {}
-	local rideHeight = 166 + (#rows > 0 and (18 + 24 * #rows) or 0)
-	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, rideHeight, navy, function()
+	local rideHeight = 154 + (#rows > 0 and (18 + 24 * #rows) or 0)
+	panel("Ride", (width - 760 * scale) / 2, height - (rideHeight + 12) * scale, 760, rideHeight, navy, function()
 		local function metric(x, title, value, size, color)
 			label(x, 10, 17, title)
 			if useSegments and size == 54 and tonumber(value) and #value <= 5 then
@@ -214,28 +214,30 @@ local function render()
 		metric(646, "TIME", seconds and string.format("%d:%02d:%02d", math.floor(seconds/3600), math.floor(seconds/60)%60, seconds%60), 26)
 		local stats = {"W/KG", "TSS", "KCAL~", "AVG W", "NP W", "UP FT"}
 		for i, stat in ipairs(stats) do
-			label(15 + (i - 1) * 123, 106, 16, stat .. " " .. (v[11+i] or "--"))
+			label(15 + (i - 1) * 123, 94, 16, stat .. " " .. (v[11+i] or "--"))
 		end
-		label(15, 141, 17, v[9] and v[9] ~= "--" and "BEND" or "--", amber)
-		label(190, 141, 16, "TARGET " .. (v[9] or "--"), amber)
+		label(15, 129, 17, v[9] and v[9] ~= "--" and "BEND" or "--", amber)
+		label(190, 129, 16, "TARGET " .. (v[9] or "--"), amber)
 		if manual then
-			label(342, 142, 15, "MANUAL", amber)
+			label(342, 130, 15, "MANUAL", amber)
 		else
-			label(342, 142, 15, riding and "AUTO STEER" or "--", cyan)
+			label(342, 130, 15, riding and "AUTO STEER" or "--", cyan)
 		end
-		label(451, 143, 13, riding and not manual and "LINE " .. v[11] or "--")
-		label(528, 140, 16, "")
-		label(571, 147, 14, "", amber)
-		label(623, 141, 16, "BRAKE --", white)
+		if riding and not manual and available and pose and pose.showAlignment and pose.showAlignment() then
+			label(451, 131, 13, "LINE " .. v[11])
+		end
+		label(528, 128, 16, "")
+		label(571, 135, 14, "", amber)
+		label(623, 129, 16, "BRAKE --", white)
 		if #rows > 0 then
 			local ink = tone == "error" and coral or (tone == "warning" and amber or cyan)
-			label(15, 178, 16, category, ink)
+			label(15, 166, 16, category, ink)
 			for i, row in ipairs(rows) do
-				label(186, 174 + 24 * (i - 1), math.min(21, 865 / #row), row, white)
+				label(186, 162 + 24 * (i - 1), math.min(21, 865 / #row), row, white)
 			end
 		end
 	end)
-	panel("Route", width - 190 * scale, 219 * scale, 190, 157, navy, function()
+	panel("Route", 0, 148 * scale, 190, 157, navy, function()
 		local name = age < 0.65 and routeName
 		local progress = tonumber(v[5])
 		local total = tonumber(v[6]) or (name and routeLength)

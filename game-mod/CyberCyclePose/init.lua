@@ -516,10 +516,28 @@ local function updateGuide(position, forward, speed)
 	guide = { side = side, label = label, status = status, stage = stage, speed = speed }
 end
 
+local showAlignment = false
+registerHotkey("cybercycle_alignment", "CyberCycle: toggle alignment helper", function()
+	showAlignment = not showAlignment
+end)
+
+local function hideGuide()
+	return not showAlignment and not routeTrial and not guide.stopReason
+		and not window and not recovery and not requestSent
+end
+
 local guideFlags
+local function displayHint(text)
+	if showAlignment then return text end
+	-- Strip only the route helper's line cue after lap progress.
+	local prefix = "^(.-Lap %d+%s*|%s*[%d.]+ / [%d.]+%s*|%s*)"
+	return (text:gsub(prefix .. "On line%s*|%s*", "%1")
+		:gsub(prefix .. "Line [%d.]+ to %u+%s*|%s*", "%1"))
+end
+
 local function drawGuide()
 	if guide.hint then
-		ImGui.Text("CyberCycle | " .. guide.hint)
+		ImGui.Text("CyberCycle | " .. displayHint(guide.hint))
 		return
 	end
 	ImGui.Text("CyberCycle   |   " .. guide.stage)
@@ -555,7 +573,7 @@ local function renderGuide()
 end
 
 registerForEvent("onDraw", function()
-	if not recording or not guide or guideError or hudAge < 0.25 then return end
+	if not recording or not guide or hideGuide() or guideError or hudAge < 0.25 then return end
 	local ok, reason = pcall(renderGuide)
 	if not ok then
 		guideError = true
@@ -1096,7 +1114,7 @@ local function rideNotice()
 	if notice then return notice.title, notice.text, notice.tone end
 	if not recording or not guide then return end
 	if routeTrial then
-		local text = guide.hint or "Waiting for route helper"
+		local text = displayHint(guide.hint or "Waiting for route helper")
 		local mode, detail = text:match("^(%a+) | (.+)$")
 		if not mode then return "ROUTE TRIAL", text, "info" end
 		-- The route and resistance panels already carry distance and load.
@@ -1106,6 +1124,7 @@ local function rideNotice()
 		local body = (cues or detail):gsub("Resistance OFF | ", "")
 		return title, body, title == "RES OFF" and "error" or "info"
 	end
+	if hideGuide() then return end
 	if guide.hint then return "LINE GUIDE", guide.hint, "warning" end
 	local line = guide.status .. "   |   " .. guide.label
 	if not window and not recovery and not requestSent then
@@ -1117,6 +1136,7 @@ end
 -- CyberCycleHUD reads this through CET GetMod, independently of ride telemetry.
 return {
 	rideNotice = rideNotice,
+	showAlignment = function() return showAlignment end,
 	selectorVisible = function() return selector.active end,
 	captureStatus = function()
 		if recording and capture.showHud then
