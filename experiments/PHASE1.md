@@ -560,3 +560,19 @@ Python 3.14.0, OBS Lua 5.1, mocked CET callbacks, GetMod and ImGui, temporary di
 ## Capture-only launcher
 
 Local Windows launcher with Python 3.14. Mock clicks returned capture, ride and cancel. In-game capture-only user test confirmed save, library availability and lap switch feedback. Stop capture helper with Ctrl+C. Full ride from picker pending.
+
+## Parked route selector
+
+2026-12-31 · Installed Codeware scripts and REDscript 1.0.6 compiled the native popup in an isolated cache without warnings or errors. Python 3.14 with a Lua 5.1 mocked game and real helper replayed six private exports. Expected and observed a blocked moving open, controller command navigation, linked start and finish, confirmation, capture-only validation, parked ride route change, movement exit and helper timeout. Commands were injected with mock widgets. No game input, ride controller or bike connection required. Use temporary request and reply files and remove them after testing. Rider later confirmed the selector worked in game. Check input leakage separately. Confirm the selected route with a parked helper and check that the trial stays off. Roll back the selector by restoring the prior CET Pose and HUD files and removing only the CyberCycleRoutes.reds file before the next launch.
+
+## Parked switch and first steering row
+
+2026-12-31 · Windows full ride 12:13. User confirmed the parked selector works. The helper reported Route switched, then Resistance disarmed before rejoin. In the last five captures four steering sessions ended with a Target speed label after 3, 1, 4 and 1 decisions. The other needed a 0.5 m left correction and 15 degree turn. CET matched the middle of Resistance OFF as a terminal status. Python 3.14 mocked parked selection during the idle follower switched paths, retained prior clean arming and sent zero load packets. Dirty switch, live switch and fault latch tests passed. Lua 5.1 replay of the pose publisher kept the normal warning active and returned actual steering and preview stop reasons including alignment details. 73 Python tests passed. Temporary files removed. No hardware or game control exercised. Reload CET while parked and restart the helper before the next live check. Verify actual load and reset separately.
+
+## Simulator guidance row
+
+2026-12-31. Windows Lua 5.1 with simulated CET callbacks and ImGui labels, files in memory. Run the two mod scripts with an idle telemetry feed. Expect capture start and stop, helper wait, current live steering, resistance warning, then persistent stop details. Mock a 0.5 m lateral adjustment and a 15 degree heading change. Actual alignment text stayed present after six seconds, a three-part hint wrapped, and hiding the HUD restored warning delivery. Confirmed 166, 208 and 232 design units for idle, one and two rows at scales 1, 1.5 and 2.5. All 73 Python tests passed. No game session or device started. The rider subsequently confirmed the integrated display worked in game.
+
+## Parked selector and HUD rider review
+
+Windows, CET with the native selector and integrated guidance installed. The rider confirmed the selector worked and subsequently confirmed the guidance update was readable in game. Resistance still showed OFF. A helper restart is the current way to request arming again. The report does not establish the first fault or the physical load. Leave recovery open under [Milestone 2](../docs/ROADMAP.md). No new device session was started for this documentation pass.

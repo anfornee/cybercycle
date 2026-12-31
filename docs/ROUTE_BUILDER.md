@@ -1,11 +1,32 @@
 # Route builder proposal
 
+## Parked route selector
+
+Start CyberCycle Ride and choose a helper mode. With CET closed, stop the bike, leave AutoDrive off and end capture and any route trial. Double-click the right stick within 450 ms or use F7. F7 also works while standing still on foot. Bring the game into focus before opening.
+
+| Controller | Keyboard | Action |
+| --- | --- | --- |
+| D-pad up / down | Up / down | Browse routes, wrapping at the ends |
+| D-pad left / right | Left / right | Move 1% of the course per tap. Hold to scrub. |
+| LB / RB | Page Up / Down | Jump 10% backward or forward |
+| A / Cross twice | Enter twice | Review the action and confirm |
+| Y / Triangle | R | Refresh the library |
+| B / Circle | Esc | Close without another action |
+
+The left trace is the recorded line in local game coordinates. The right chart shows height relative to the start. The red square and the vertical cursor follow the same distance, including on overlapping roads. The cursor begins at the high point. White marks the start and red marks the finish. Closed routes can share these points. The samples simplify the display. The helper loads the full validated JSON path.
+
+**Capture only** lets you browse and validate a route. **Full ride** starts with the launcher's initial route and can replace it while parked. Wait for Loaded, then close. Loading leaves the route trial off. A separate explicit trial toggle is still required. Press refresh after a save, a helper restart or a route edit. If the helper is missing, the selector times out. Save actions remain available in the CET library.
+
+### Installation
+
+Requires Codeware and REDscript alongside CET. Install `game-mod/CyberCycleRoutes/CyberCycleRoutes.reds` under `r6/scripts/CyberCycleRoutes/`. Copy both Lua files from `game-mod/CyberCyclePose/` and the HUD init file from `game-mod/CyberCycleHUD/` into the matching CET mod folders. Use the updated helper with `experiments/route_preview.py`. The capture loop must also poll `selector-request.txt` as in `experiments/ride_launcher.py`. Restart the game fully and restart the helper after updating. The native popup uses Ink via Codeware with CET Lua running in the background.
+
 ## Capture only
 
-On this PC run in PowerShell from any folder using the local ride launcher:
+For a direct capture-only start, run this from the repository root in PowerShell with the configured Python interpreter:
 
 ```powershell
-& "C:\Python314\python.exe" -B -u "C:\Users\conta\Documents\coding\cybercycle\local-data\ride_launcher.py" --capture-only
+python -B -u .\experiments\ride_launcher.py --capture-only
 ```
 
 Wait for Route library ready. Use Refresh route list to check the connection. Toggle pose capture to start and stop. Save the route before another capture. This mode handles library requests without a starting route, QZ, steering, resistance or FIT recording. Load only validates a selection for this session. Stop with Ctrl+C before opening CyberCycle Ride.lnk for a full ride. CyberCycle Ride.lnk opens a mode picker. Choose Capture only to skip route selection or Full ride for the route, QZ and arming prompts. Cancel or Escape exits. Stop the current session before switching. The installed launcher is local. The tracked copy in `experiments/ride_launcher.py` uses the optional CYBERCYCLE_QZ environment variable for the address suggestion.

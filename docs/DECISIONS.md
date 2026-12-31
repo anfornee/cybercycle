@@ -209,3 +209,19 @@ Use log precision and incremental metre-based elevation smoothing in CET. Keep t
 ## Capture HUD
 
 Read formatted capture totals through CET GetMod so capture display works independently of the ride helper. Hide on successful trial start through capture end to avoid clutter during pauses.
+
+## Parked route selector
+
+Use a native Codeware popup for parked browsing and keep the CET overlay for editing captures. Give Ink the input context and use one distance cursor for XY and height. Keep selection separate from the trial toggle. Capture-only validates without enabling ride controls.
+
+## Parked switch and first steering row
+
+A route replacement during idle UI polling ends the waiting follower. Preserve the existing bridge latch only when clean. Active switches and uncertain load retain the fault path. Match OFF only in the leading steering or preview state field. Continue displaying resistance warnings in guidance.
+
+## Simulator guidance row
+
+Send guidance directly from CyberCyclePose to the main HUD independently of the ride.txt feed so parked corrections survive a stopped observer row. The simulator checks in on draw. After 250 ms without a check-in the original game feedback and guide resume.
+
+## Parked selector and HUD rider review
+
+Keep the rider-approved controller selector and guidance row. Track in-session resistance recovery separately under [Milestone 2](ROADMAP.md). Keep manual arming and the fault latch in place.

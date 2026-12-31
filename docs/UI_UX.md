@@ -73,3 +73,11 @@ Tudo URL or a retry action. See RIDE_TELEMETRY.md for setup.
 ### HUD telemetry gaps
 
 The CET HUD retains speed, route position and grade for up to 450 ms during short status gaps. Power, RPM and resistance state always follow the latest feed. A route or resistance state change clears the display cache.
+
+## Parked route selector
+
+[Parked library](ROUTE_BUILDER.md#parked-route-selector) uses the game font and a dark Ink canvas with a red selection and cyan linked charts. Distance is measured along the route. Peak, trace and cursor use the same sample records. Height is relative to the start and ascent sums all uphill steps. Check the parked view at normal riding distance and on a wide display.
+
+## Simulator guidance row
+
+The main ride panel adds a context row below pace and steering. Start and stop notices last four seconds. An alignment rejection keeps the move, distance and heading visible until the rider retries or ends capture. Additional cues wrap onto a second row. Check ALIGN BIKE while parked. MANUAL STEERING includes the stop or resume reason. With the simulator hidden, the game warning and separate guide remain available.

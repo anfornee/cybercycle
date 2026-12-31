@@ -4,7 +4,9 @@ Ride through Night City on an indoor bike. The goal is a local simulator where p
 
 **Milestone 1 complete.** Hands-free steering and power-driven riding passed rider review. [Milestone 2](docs/ROADMAP.md) is open for resistance recovery. See the [local testing guide](experiments/PHASE1.md) for ride evidence and the [hardware gate](docs/HARDWARE_INTEGRATION.md) before enabling writes.
 
-For the [live CET HUD](docs/UI_UX.md#live-climb-hud), run the read-only observer alongside the route helper. See the [climb results](experiments/PHASE1.md#live-climb-hud).
+Open **CyberCycle Ride** and choose **Capture only** to record or browse, or **Full ride** to select a starting course and review the ride prompts. While parked with capture stopped and the CET overlay closed, double-click the right stick or press **F7** for the [route selector and linked elevation profile](docs/ROUTE_BUILDER.md#parked-route-selector).
+
+The [live HUD](docs/UI_UX.md#live-climb-hud) shows [capture and alignment messages](docs/UI_UX.md#simulator-guidance-row) below the ride metrics. **RES OFF** means resistance control is unavailable. See the [current recovery steps](docs/ROADMAP.md) before retrying.
 
 Start with the [vision](docs/VISION.md), [milestones](docs/ROADMAP.md), [research evidence](docs/RESEARCH.md) and [decision log](docs/DECISIONS.md).
 

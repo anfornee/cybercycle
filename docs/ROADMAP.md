@@ -4,9 +4,9 @@
 
 **Milestone 2 is open.** The rider completed the switchbacks descent with corner-speed preview. A moving start rejection disabled resistance before that run. The retry fix passed offline tests. Physical reset, fault handling and rearming still need verification.
 
-**Next session · Rider HUD.** Use the rider-provided Tour de Night City screenshot to design an [offline HUD preview](UI_UX.md#first-rider-hud-preview). Compare the riding view with a resistance-off state on simulated telemetry. Keep the accepted steering and resistance profile fixed.
+**Resistance recovery remains open.** The rider still reports **RES OFF** with no way to rearm in-session. For now, park, end the trial and capture, check physical load, then restart the full ride helper and explicitly arm again. Switching routes cannot clear an existing fault. [Rider report](../experiments/PHASE1.md#parked-selector-and-hud-rider-review)
 
-**Hardware follow-up:** Replay the [moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) with a simulated QZ connection. Verify rejection, accepted restart, grade writes and flat reset in order. Then test a stalled feed and dropped acknowledgement. Require a visible warning and explicit rearm after a fault. Follow the [hardware gate](HARDWARE_INTEGRATION.md) before physical checks.
+**Hardware follow-up:** Reproduce the remaining disarm with simulated telemetry. Record the first fault, pending load request and acknowledgement state. Verify the idle switch sends no load command and a real fault stays latched after switching. Test stale data, disconnect, reset and deliberate rider rearm under the [hardware gate](HARDWARE_INTEGRATION.md). Verify actual unload separately.
 
 | Phase | Independent work and exit criteria |
 | --- | --- |
@@ -30,7 +30,7 @@ Private route files and QZ recordings stay local. Keep the helper off between te
 
 [Gentle path comparison](../experiments/PHASE1.md#gentle-switchbacks-comparison) · Keep the original Switchbacks 01 line as the reference. The gentle copy is optional pending visual lane review. Reverse simulation does not establish lane direction.
 
-Route-library workflow now includes a CET overlay request panel for save capture, save route and load route actions via the running helper. In-game validation of this UI flow remains open.
+The rider confirmed capture-only saving, library availability and lap toggle feedback in CET. The [parked selector](ROUTE_BUILDER.md#parked-route-selector) now supports controller browsing and linked previews with the CET overlay closed. Keep the CET panel for saving captures and routes.
 
 Loop handling now includes save-time loop closure attempts for near-loop captures and an in-panel infinite-laps toggle for closed routes.
 Current rider sessions still show end-of-lap reference loss on loop routes. Treat loop mode as experimental and use single-lap routes for current ride sessions.
@@ -59,7 +59,9 @@ continuity. Gear and heart rate need actual sensor data.
 
 ## Route capture and selection backlog
 
-- **Capture totals** � Capture totals now use miles and feet in the simulator HUD and library. Verify visibility with CET closed and disappearance at trial start. [Offline checks](../experiments/PHASE1.md#capture-hud)
-- **Saved route preview** · On save and when selecting an existing route, show elevation against cumulative distance beside a Night City street map with the path, start, finish and direction overlaid. Link the profile cursor to the map so a rider can locate a climb before starting.
-- **Preview UI** · Investigate the in-game CET route selector first. Check map and profile readability, controller navigation and frame time with a long route. Compare a small standalone local viewer reading the same library if the overlay cannot show enough detail. Prefer one shared preview calculation.
+- **Simulator guidance** · Rider confirmed the [integrated status row](../experiments/PHASE1.md#parked-selector-and-hud-rider-review) works in game.
+- **Capture totals** · Capture totals now use miles and feet in the simulator HUD and library. Verify visibility with CET closed and disappearance at trial start. [Offline checks](../experiments/PHASE1.md#capture-hud)
+- **Saved route preview** · The selector links the recorded path to the elevation profile. Street context, direction arrows and an immediate preview after saving remain future work.
+- **Parked route changes** · [Offline replay](../experiments/PHASE1.md#parked-switch-and-first-steering-row) preserved existing arming on a clean switch and accepted a steering row containing RES OFF. Check the remaining resistance issue under Milestone 2.
+- **Preview UI** · Rider confirmed the native selector works. Measure [long-course frame time](../experiments/PHASE1.md#parked-route-selector), check controller focus after closing and verify ultrawide layout.
 - **Travel to start** · Investigate whether fast travel can place the rider at the recorded start on the correct road level, facing along the first moving segment. Test position and heading separately on a stacked road with assistance off. If only nearby travel is available, show the remaining approach and required heading. Require an explicit travel action separate from route selection.

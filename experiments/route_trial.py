@@ -18,9 +18,9 @@ from urllib.parse import urlparse
 import websocket
 
 if __package__:
-	from . import steering_pulse
+	from . import steering_pulse, route_preview
 else:
-	import steering_pulse
+	import steering_pulse, route_preview
 
 
 RIDER_WEIGHT_LBS = 200.0
@@ -155,7 +155,9 @@ class QZBridge:
 			self.last_grade, self.last_level, self.last_write = grade, level, now
 
 	def end_segment(self, reason):
-		if reason.startswith("Parked alignment | ") and not self.dirty:
+		# A parked selection restarts the waiting follower, without a ride fault.
+		# Never re-enable a latched bridge or skip release after a load change.
+		if (reason.startswith("Parked alignment | ") or reason == "Route switched") and not self.dirty:
 			return
 		self.reset_resistance(fault=reason not in ("Rider ended telemetry", "End of steering section", "Need manual throttle"))
 		if not self.enabled:
@@ -533,46 +535,42 @@ def _resolve_load_path(name, route_path):
 	raise FileNotFoundError("Route not found")
 
 
-def _list_routes(route_path):
-	directories = [Path("exports"), Path("local-data")]
-	if route_path:
-		directories.insert(0, route_path.parent)
-	seen, names = set(), []
-	for folder in directories:
+def _route_library(route_path):
+	seen = set()
+	for folder in route_preview.folders(route_path):
 		if not folder.exists() or not folder.is_dir():
 			continue
 		for file in sorted(folder.glob("*.json"), key=lambda path: path.name.lower()):
 			if file.name in seen:
 				continue
 			try:
-				load_route(file)
-			except Exception:
+				if not re.fullmatch(r"[a-zA-Z0-9_. -]+\.json", file.name):
+					continue
+				points = load_route(file)
+			except (ValueError, OSError, KeyError, TypeError, IndexError):
 				continue
 			seen.add(file.name)
-			names.append(file.name)
-	return names
+			yield file, points
 
 
 def _write_route_list(directory, route_path):
-	rows = _list_routes(route_path)
+	rows = [file.name for file, _ in _route_library(route_path)]
 	(directory / "ui-routes.txt").write_text("\n".join(rows) + ("\n" if rows else ""), encoding="ascii", errors="replace")
 
 
-def process_ui_request(directory, route_path, points):
+def process_ui_request(directory, route_path, points, *, riding=False):
 	request = directory / "ui-request.txt"
 	if not request.exists():
-		try:
-			_write_route_list(directory, route_path)
-		except OSError as error:
-			print("UI route list write failed:", error, flush=True)
-		return route_path, points
+		return route_preview.process(directory, route_path, points, load_route, _route_library, riding=riding)
 	try:
 		row = request.read_text(encoding="ascii", errors="replace").strip()
 	except OSError as error:
 		print("UI request read failed:", error, flush=True)
 		return route_path, points
-	finally:
+	try:
 		request.unlink(missing_ok=True)
+	except OSError:
+		return route_path, points
 	if not row:
 		_write_ui_status(directory, "error", "Empty request")
 		return route_path, points
@@ -1077,7 +1075,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 	try:
 		while time.monotonic() < deadline:
 			if on_tick:
-				on_tick()
+				on_tick(past is not None)
 			now = time.monotonic()
 			if past is not None and not available():
 				raise StopTrial("Override, focus loss or telemetry timeout")
@@ -1265,19 +1263,24 @@ def run_trial(points, pid, directory, live, route_path=None):
 		qz = QZBridge(run_trial.qz_url)
 		qz.start()
 
+	_write_route_list(directory, active_route)
 	checkpoint = None
 	while True:
+		previous_route = active_route
 		active_route, points = process_ui_request(directory, active_route, points)
+		if previous_route != active_route:
+			checkpoint = None
 
 		def write_lap(count):
 			(directory / "ui-lap-count.txt").write_text(str(count) + "\n", encoding="ascii")
 
-		def ui_tick():
-			nonlocal active_route, points
-			next_route, next_points = process_ui_request(directory, active_route, points)
+		def ui_tick(trial_active=False):
+			nonlocal active_route, points, checkpoint
+			next_route, next_points = process_ui_request(directory, active_route, points, riding=trial_active)
 			if next_route != active_route:
 				active_route, points = next_route, next_points
-				raise StopTrial("Route switched")
+				checkpoint = None
+				raise StopTrial("Route switched during trial" if trial_active else "Route switched")
 			active_route, points = next_route, next_points
 
 		# Keep the same controller and power connection, but require a new
@@ -1312,7 +1315,10 @@ def run_trial(points, pid, directory, live, route_path=None):
 					break
 			except PermissionError:
 				pass
+			previous_route = active_route
 			active_route, points = process_ui_request(directory, active_route, points)
+			if previous_route != active_route:
+				checkpoint = None
 			time.sleep(0.1)
 
 

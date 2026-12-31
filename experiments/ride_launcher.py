@@ -104,9 +104,9 @@ def capture_only():
 	route_trial._write_route_list(pose, None)
 	print("Capture only | Route library ready. Close this window to stop.")
 	while True:
-		if (pose / "ui-request.txt").exists():
+		if (pose / "ui-request.txt").exists() or (pose / "selector-request.txt").exists():
 			route_trial.process_ui_request(pose, None, [])
-			print((pose / "ui-status.txt").read_text(encoding="ascii").strip())
+			print("Library request processed", flush=True)
 		time.sleep(0.15)
 
 

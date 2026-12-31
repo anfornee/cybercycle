@@ -2,9 +2,15 @@
 local recording = false
 local requestSent = false
 
-local function feedback(label)
+-- The simulator checks in only when it draws. Fall back to game messages
+-- when the HUD is hidden, unavailable or has stopped rendering.
+local hudAge = math.huge
+local notice
+local function feedback(label, category, tone)
 	local message = "CyberCycle | " .. label
 	print(message)
+	notice = { title = category or "CYBERCYCLE", text = label, tone = tone or "info", remaining = 4 }
+	if hudAge < 0.25 then return end
 	local ok, reason = pcall(function()
 		Game.GetPlayer():SetWarningMessage(message, gameSimpleMessageType.Neutral)
 	end)
@@ -140,14 +146,14 @@ local function endRoute(reason)
 	end
 	routeTrial = nil
 	routeStopped = true
-	guide = { hint = "Manual steering | " .. reason }
+	guide = { hint = "Manual steering | " .. reason, stopReason = reason }
 	local file = io.open("route-pose.txt", "w")
 	if file then
 		file:write("stop\n")
 		file:close()
 	end
 	table.insert(events, string.format("%.3f route stop %s", elapsed, reason))
-	feedback("Manual steering | " .. reason)
+	feedback("Manual steering | " .. reason, "MANUAL STEERING", "warning")
 end
 local recovery
 local window
@@ -156,6 +162,7 @@ local discoveryRows = 0
 local actionErrors = 0
 local lastPin
 local nextPinCheck = 0
+local selector = require("selector")
 local routeUi = {
 	captureName = "capture-" .. os.date("%Y%m%d-%H%M%S"),
 	routeName = "route-" .. os.date("%Y%m%d-%H%M%S"),
@@ -429,6 +436,7 @@ local function saveCapture(name, rows)
 end
 
 local function stopCapture()
+	local endedTrial = routeTrial ~= nil
 	endRoute("Capture ended")
 	window = nil
 	recovery = nil
@@ -449,6 +457,8 @@ local function stopCapture()
 	else
 		message = message .. " export failed: " .. tostring(reason)
 	end
+	local result = ok and ("Capture stopped  |  Logged " .. #samples .. " samples") or "Capture export failed - check CET"
+	feedback(result, endedTrial and "MANUAL STEERING" or "CAPTURE", ok and "info" or "error")
 	print(message)
 	spdlog.info(message)
 	samples = {}
@@ -545,7 +555,7 @@ local function renderGuide()
 end
 
 registerForEvent("onDraw", function()
-	if not recording or not guide or guideError then return end
+	if not recording or not guide or guideError or hudAge < 0.25 then return end
 	local ok, reason = pcall(renderGuide)
 	if not ok then
 		guideError = true
@@ -651,7 +661,9 @@ local function publishRoute()
 		local when, message = (line or ""):match("^([%d.]+) (.+)$")
 		local stamp = tonumber(when)
 		if stamp and stamp >= routeTrial.start and stamp <= elapsed then
-			if message:find("OFF | ", 1, true) then return message:match("OFF | (.+)") end
+			-- "Resistance OFF" is a load warning inside an active steering row.
+			local stopReason = message:match("^Steering | OFF | (.+)") or message:match("^Preview | OFF | (.+)")
+			if stopReason then return stopReason end
 			if elapsed - stamp >= 0.5 then return end
 			local preview = message:find("Preview | ", 1, true) == 1
 			if routeTrial.preview == nil then
@@ -660,6 +672,7 @@ local function publishRoute()
 			elseif routeTrial.preview ~= preview then
 				return "Helper mode changed"
 			end
+			notice = nil
 			guide = { hint = message }
 			routeTrial.lastAck = elapsed
 		end
@@ -669,6 +682,7 @@ local function publishRoute()
 end
 
 registerHotkey("cybercycle_route", "CyberCycle: toggle recorded route trial", function()
+	if selector.active then return end
 	if routeTrial then endRoute("Paused") return end
 	if not recording then feedback("Start capture first") return end
 	if (requestSent and not pausedVehicle) or window or recovery then feedback("Use a fresh capture") return end
@@ -683,7 +697,7 @@ registerHotkey("cybercycle_route", "CyberCycle: toggle recorded route trial", fu
 	guide = { hint = "Waiting for route helper" }
 	requestSent = true
 	table.insert(events, string.format("%.3f route start", elapsed))
-	feedback("Route telemetry started")
+	feedback(routeTrial.resuming and "Resuming route" or "Route telemetry started", "ROUTE TRIAL")
 end)
 
 registerForEvent("onShutdown", function()
@@ -745,6 +759,7 @@ local function checkWindow()
 end
 
 registerHotkey("cybercycle_trigger", "CyberCycle: steering test marker", function()
+	if selector.active then return end
 	if not recording then
 		feedback("Start capture first")
 		return
@@ -757,6 +772,7 @@ registerHotkey("cybercycle_trigger", "CyberCycle: steering test marker", functio
 end)
 
 registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
+	if selector.active then return end
 	if recording then
 		stopCapture()
 		return
@@ -776,7 +792,7 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 	capture.reset()
 	recording = true
 	requestSent = false
-	feedback("Capture started")
+	feedback("Capture started", "CAPTURE")
 	elapsed = 0
 	nextSample = 0
 	local message = "CCPose recording=" .. tostring(recording)
@@ -790,6 +806,23 @@ function capture.totals()
 end
 
 local rideOverlay = false
+
+local function parkedForSelector()
+	if rideOverlay or recording or routeTrial or pausedVehicle or window or recovery or (routeUi.waiting and routeUi.waiting < 3) then
+		return false
+	end
+	local player = Game.GetPlayer()
+	if not player then return false end
+	local vehicle = Game.GetMountedVehicle(player)
+	if vehicle then
+		return manualVehicle() and math.abs(vehicle:GetCurrentSpeed()) < 0.1
+	end
+	local v = player:GetVelocity()
+	return v.x*v.x + v.y*v.y + v.z*v.z < 0.01
+end
+
+registerForEvent("onShutdown", selector.close)
+
 local finishRow, finishPoll = nil, 0
 local routeStatusPoll = 0
 local routeListPoll = 0
@@ -797,12 +830,19 @@ local lapModePoll = 0
 local lapCountPoll = 0
 registerForEvent("onOverlayOpen", function()
 	rideOverlay = true
+	selector.close()
 	endRoute("Overlay opened")
 	if window then window.cancel = "Overlay opened" end
 	if recovery then recovery.cancel = "Overlay opened" end
 end)
 
 registerForEvent("onUpdate", function(dt)
+	hudAge = hudAge + dt
+	if notice then
+		notice.remaining = notice.remaining - dt
+		if notice.remaining <= 0 then notice = nil end
+	end
+	selector.update(dt, parkedForSelector, feedback)
 	finishPoll = finishPoll + dt
 	routeStatusPoll = routeStatusPoll + dt
 	routeListPoll = routeListPoll + dt
@@ -1028,6 +1068,7 @@ local function drawHistory()
 end
 
 registerForEvent("onDraw", function()
+	if selector.active then return end
 	local width, height = GetDisplayResolution()
 	if not routeTrial and finishRow then
 		local state, key, title = finishRow:match("^(%a+) ([%w%-]+) (.+)$")
@@ -1097,8 +1138,40 @@ registerForEvent("onDraw", function()
 	ImGui.End()
 end)
 
+local function rideNotice()
+	hudAge = 0
+	-- Keep the correction visible until the next trial or capture stop.
+	if recording and guide and guide.stopReason and (not notice or notice.title == "MANUAL STEERING") then
+		local reason = guide.stopReason
+		local correction = reason:match("^Parked alignment | (.+)")
+		if correction then return "ALIGN BIKE", correction, "warning" end
+		return "MANUAL STEERING", reason, reason:find("QZ", 1, true) and "error" or "warning"
+	end
+	if notice then return notice.title, notice.text, notice.tone end
+	if not recording or not guide then return end
+	if routeTrial then
+		local text = guide.hint or "Waiting for route helper"
+		local mode, detail = text:match("^(%a+) | (.+)$")
+		if not mode then return "ROUTE TRIAL", text, "info" end
+		-- The route and resistance panels already carry distance and load.
+		local lap, cues = detail:match("^(Lap %d+)%s*|%s*[%d.]+ / [%d.]+%s*|%s*(.+)$")
+		local title = mode:upper() .. (lap and "  /  " .. lap or "")
+		if text:find("Resistance OFF", 1, true) then title = "RES OFF" end
+		local body = (cues or detail):gsub("Resistance OFF | ", "")
+		return title, body, title == "RES OFF" and "error" or "info"
+	end
+	if guide.hint then return "LINE GUIDE", guide.hint, "warning" end
+	local line = guide.status .. "   |   " .. guide.label
+	if not window and not recovery and not requestSent then
+		line = line .. "   |   Test pace: " .. (guide.speed < 6 and "Slow" or (guide.speed > 9 and "Fast" or "In range"))
+	end
+	return guide.stage:upper(), line, "info"
+end
+
 -- CyberCycleHUD reads this through CET GetMod, independently of ride telemetry.
 return {
+	rideNotice = rideNotice,
+	selectorVisible = function() return selector.active end,
 	captureStatus = function()
 		if recording and capture.showHud then
 			return capture.totals(), capture.problem

@@ -229,3 +229,19 @@ Reproduce the flicker offline by following a valid ride.txt row with changing se
 ## Capture HUD
 
 CyberCycleHUD reads CyberCyclePose.captureStatus on draw. Reproduce with the pose hotkey followed by the recorded route hotkey while mounted. Confirm cross-mod lookup in CET per experiments/PHASE1.md.
+
+## Parked route selector
+
+[Codeware UI and Input/Key](https://github.com/psiberx/cp2077-codeware/wiki) and the installed Codeware.UI.reds define the modal lifecycle. In r6/config/inputUserMappings.xml the stock photo shortcut uses both sticks. The selector instead detects a double right-stick release on a mounted, stationary player. Verify controller input conflicts and focus in game. See [replay results](../experiments/PHASE1.md#parked-route-selector).
+
+## Parked switch and first steering row
+
+Match driving-events route start and stop rows against the helper stdout and route results. A Target or Actual speed as a stop reason is the text following the nested Resistance OFF field. Replay a normal lap row containing that warning and compare it to a terminal Steering | OFF row. See [evidence](../experiments/PHASE1.md#parked-switch-and-first-steering-row).
+
+## Simulator guidance row
+
+The rider screenshot places the game notification behind the main metrics. The event string Parked alignment | Move left 0.5 m | Turn left 15 deg provides a reproducible case. See [offline HUD replay](../experiments/PHASE1.md#simulator-guidance-row).
+
+## Parked selector and HUD rider review
+
+Rider confirmed the parked library and integrated ride messages work in game. The rider also reported that resistance remained off with no in-session recovery. The cause of that remaining state is unconfirmed. See the [rider review](../experiments/PHASE1.md#parked-selector-and-hud-rider-review).

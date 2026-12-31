@@ -59,3 +59,11 @@ Keep the [level 12 cap](../experiments/PHASE1.md#hill-resistance-ceiling). The r
 Parked projection rejection before drive preserves an explicitly armed clean bridge. A live fault still disables writes. Check actual load manually on release. Target levels in telemetry are calculations. See [hill findings](../experiments/PHASE1.md#ghost-downhill-rejoin-and-resistance).
 
 [Moving retry](../experiments/PHASE1.md#switchbacks-finish-and-moving-retry) · Check Resistance OFF on HUD after disarm. Moving preflight rejection preserves prior arming only on a clean bridge. Manually verify flat load after finish.
+
+## Parked switch and first steering row
+
+While waiting for a rider toggle, a clean parked route switch preserves the existing resistance arming state. A previous fault still requires a helper restart and explicit arming. Resistance OFF in the pace display signals unavailable load control. It does not indicate that steering ended or that the bike physically unloaded. See [offline replay](../experiments/PHASE1.md#parked-switch-and-first-steering-row).
+
+## Parked selector and HUD rider review
+
+The rider still sees RES OFF in game. There is no in-session rearm control. Park, stop the trial and capture, check the physical load and exit the helper before restarting Full ride and reviewing the arm prompt. The indicator reports software state. Physical release and deliberate recovery remain [open on the roadmap](ROADMAP.md).

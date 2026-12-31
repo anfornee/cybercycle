@@ -526,6 +526,29 @@ class RouteTrial(unittest.TestCase):
 		for grade, old in zip(grades, previous):
 			self.assertEqual(trial.QZBridge.target_level(grade), 13 if grade >= 12.30 else old)
 
+	def test_parked_route_switch_preserves_only_existing_clean_arming(self):
+		bridge = trial.QZBridge("dircon://localhost")
+		bridge.sock = Mock()
+		bridge.enabled = True
+		bridge.end_segment("Route switched")
+		self.assertTrue(bridge.enabled)
+		bridge.sock.sendall.assert_not_called()
+		bridge.update_resistance(4, 2)
+		bridge.end_segment("Route switched")
+		self.assertFalse(bridge.enabled)
+		self.assertEqual(bridge.sock.sendall.call_count, 2)
+		bridge.end_segment("Route switched")
+		self.assertFalse(bridge.enabled)
+		self.assertEqual(bridge.sock.sendall.call_count, 2)
+
+	def test_active_switch_remains_a_fault(self):
+		bridge = trial.QZBridge("dircon://localhost")
+		bridge.sock = Mock()
+		bridge.enabled = True
+		bridge.end_segment("Route switched during trial")
+		self.assertFalse(bridge.enabled)
+		bridge.sock.sendall.assert_not_called()
+
 	def test_moving_rejoin_retry_then_flat_reset(self):
 		bridge = trial.QZBridge("dircon://localhost")
 		bridge.sock = Mock()

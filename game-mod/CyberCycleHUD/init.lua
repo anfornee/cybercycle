@@ -122,7 +122,27 @@ local function digits(x, value, ink)
 	if not ok then error(reason) end
 end
 
+-- Keep related cues together. Only add a second line when the row needs it.
+local function guidanceRows(text)
+	local lines = {}
+	local row = ""
+	for cue in text:gmatch("[^|]+") do
+		cue = cue:match("^%s*(.-)%s*$")
+		local combined = row == "" and cue or row .. "   |   " .. cue
+		if row ~= "" and #combined > 51 then
+			lines[#lines + 1] = row
+			row = cue
+		else
+			row = combined
+		end
+	end
+	if row ~= "" then lines[#lines + 1] = row end
+	return lines
+end
+
 local function render()
+	local available, pose = pcall(GetMod, "CyberCyclePose")
+	if available and pose and pose.selectorVisible and pose.selectorVisible() then return end
 	local width, height = GetDisplayResolution()
 	scale = math.min(width / 1481, height / 704)
 	local f = ImGuiWindowFlags
@@ -156,7 +176,6 @@ local function render()
 		label(9, 40, 12, v[7] == "OFF" and "RESTART TO REARM" or "PHYSICAL    N/A")
 		label(9, 63, 12, stale and "QZ STALE / CHECK BIKE" or "QZ POWER LIVE", stale and coral or cyan)
 	end)
-	local available, pose = pcall(GetMod, "CyberCyclePose")
 	if available and pose and pose.captureStatus then
 		local totals, problem = pose.captureStatus()
 		if totals then
@@ -166,7 +185,12 @@ local function render()
 			end)
 		end
 	end
-	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, 166, navy, function()
+	local category, message, tone
+	if available and pose and pose.rideNotice then category, message, tone = pose.rideNotice() end
+	local manual = category == "MANUAL STEERING" or category == "ALIGN BIKE"
+	local rows = message and guidanceRows(message) or {}
+	local rideHeight = 166 + (#rows > 0 and (18 + 24 * #rows) or 0)
+	panel("Ride", (width - 760 * scale) / 2, 36 * scale, 760, rideHeight, navy, function()
 		local function metric(x, title, value, size, color)
 			label(x, 10, 17, title)
 			if useSegments and size == 54 and tonumber(value) and #value <= 5 then
@@ -194,11 +218,22 @@ local function render()
 		end
 		label(15, 141, 17, v[9] and v[9] ~= "--" and "BEND" or "--", amber)
 		label(190, 141, 16, "TARGET " .. (v[9] or "--"), amber)
-		label(342, 142, 15, riding and "AUTO STEER" or "--", cyan)
-		label(451, 143, 13, riding and "LINE " .. v[11] or "--")
+		if manual then
+			label(342, 142, 15, "MANUAL", amber)
+		else
+			label(342, 142, 15, riding and "AUTO STEER" or "--", cyan)
+		end
+		label(451, 143, 13, riding and not manual and "LINE " .. v[11] or "--")
 		label(528, 140, 16, "")
 		label(571, 147, 14, "", amber)
 		label(623, 141, 16, "BRAKE --", white)
+		if #rows > 0 then
+			local ink = tone == "error" and coral or (tone == "warning" and amber or cyan)
+			label(15, 178, 16, category, ink)
+			for i, row in ipairs(rows) do
+				label(186, 174 + 24 * (i - 1), math.min(21, 865 / #row), row, white)
+			end
+		end
 	end)
 	panel("Route", width - 190 * scale, 219 * scale, 190, 157, navy, function()
 		local name = age < 0.65 and routeName

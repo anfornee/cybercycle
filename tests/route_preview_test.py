@@ -1,0 +1,84 @@
+import json
+import math
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from experiments import route_preview, route_trial
+
+
+class SelectorTest(unittest.TestCase):
+	def setUp(self):
+		temp = tempfile.TemporaryDirectory()
+		self.addCleanup(temp.cleanup)
+		self.directory = Path(temp.name)
+		self.road = [[i, 0, i * 0.1] for i in range(21)]
+		self.original = self.directory / "original.json"
+		self.target = self.directory / "next course.json"
+		self.original.write_text(json.dumps({"version": 1, "path": self.road}))
+		self.target.write_text(json.dumps({"version": 1, "path": self.road[::-1]}))
+		folders = patch.object(route_preview, "folders", return_value=[self.directory])
+		folders.start()
+		self.addCleanup(folders.stop)
+
+	def send(self, command, current=True, riding=False):
+		(self.directory / "selector-request.txt").write_text("42 " + command + "\n")
+		result = route_trial.process_ui_request(self.directory, self.original if current else None,
+			self.road, riding=riding)
+		self.reply = (self.directory / "selector-response.txt").read_text().splitlines()
+		self.assertTrue(self.reply[0].startswith("42 "))
+		return result
+
+	def test_browse_then_confirm(self):
+		self.assertEqual(self.send("browse"), (self.original, self.road))
+		self.assertEqual(self.reply[0], "42 ride 2")
+		name, key, length, gain, *samples = self.reply[1].split("\t")
+		self.assertEqual(name, self.target.name)
+		self.assertEqual(float(length), 20)
+		self.assertEqual(float(gain), 0)
+		self.assertEqual(samples[-1], "20.000,-2.000,-20.000,0.000")
+		self.assertEqual(self.send(f"select {key} {name}"), (self.target, self.road[::-1]))
+		self.assertEqual(self.reply[0], f"42 ok {name}")
+
+	def test_capture_only_does_not_start_trial(self):
+		self.send("browse", current=False)
+		self.assertEqual(self.reply[0], "42 capture 2")
+		name, key = self.reply[1].split("\t")[:2]
+		self.assertEqual(self.send(f"select {key} {name}", current=False), (None, self.road))
+		self.assertIn("ok", self.reply[0])
+
+	def test_cannot_promote_a_capture_confirmation_to_a_ride(self):
+		self.send("browse", current=False)
+		name, key = self.reply[1].split("\t")[:2]
+		self.assertEqual(self.send(f"select {key} {name}"), (self.original, self.road))
+		self.assertIn("error", self.reply[0])
+
+	def test_stale_active_and_changed_requests(self):
+		key = route_preview.fingerprint(self.target)
+		request = f"select {key} {self.target.name}"
+		with patch.object(route_preview.time, "time", return_value=9999999999):
+			self.assertEqual(self.send(request), (self.original, self.road))
+			self.assertIn("error", self.reply[0])
+		self.assertEqual(self.send(request, riding=True), (self.original, self.road))
+		self.assertIn("error", self.reply[0])
+		self.target.write_text("{}")
+		self.assertEqual(self.send(request), (self.original, self.road))
+		self.assertIn("error", self.reply[0])
+		self.send("browse")
+		self.assertEqual(self.reply[0], "42 ride 1")
+
+	def test_bounded_samples_preserve_endpoint_and_extrema(self):
+		points = [(i, 0, math.sin(i / 12)) for i in range(30001)]
+		row = route_preview.preview_row(self.target, points)
+		name, key, distance, gain, *samples = row.split("\t")
+		self.assertEqual(float(distance), 30000)
+		self.assertLessEqual(len(samples), 578)
+		self.assertEqual(samples[0], "0.000,0.000,0.000,0.000")
+		self.assertEqual(float(samples[-1].split(",")[0]), 30000)
+		self.assertAlmostEqual(float(gain), route_trial.route_totals(points)[1], places=3)
+		self.assertEqual(max(float(row.split(",")[1]) for row in samples), 1.0)
+
+	def test_no_idle_library_scan(self):
+		with patch.object(route_trial, "_route_library", side_effect=AssertionError):
+			self.assertEqual(route_trial.process_ui_request(self.directory, None, []), (None, []))
