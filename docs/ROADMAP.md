@@ -23,6 +23,12 @@ The rider got back on course and started a fresh capture, but resistance stayed 
 - **Peaceful rides.** The launcher showed Saved: On during a successful multi-lap ride. With the game closed, Capture only and Full ride enable Night City Ghost Mode and the random-only Disable Car Chases tweak. Regular play disables both and exits. A prior shootout occurred with Ghost Mode alone. Pursuit suppression, mounted targeting and crossfire remain unverified. Avoid recurring firefights and record targeting, combat state, gunfire, pursuit, impacts and segment if interrupted. [Ride check](../experiments/PHASE1.md#launcher-and-loop-ride)
 - **Road visibility accepted in game.** The rider confirmed the bottom metrics and left Route stack after CET reload. [Live HUD check](../experiments/PHASE1.md#live-hud-check). Live NP timing and gap recovery still need confirmation.
 
+## Next focus with Milestone 2: gearing and Merach S29 levels 13-16
+
+1. Trace the [level 12 ceiling](HARDWARE_INTEGRATION.md#steep-hill-opt-in) offline. Compare CyberCycle DirCon targets 120, 130, 140, 150 and 160 with decoding in the matching QZ build and its Merach output. Determine where the value changes. The signed byte explanation is a hypothesis. Acknowledgement alone cannot establish applied load.
+2. Develop selectable virtual gears with a neutral default. Replay shifts on a fixed hill and verify predictable load steps, stable steering and unchanged recorded power, route and gradient. Show the selected gear and when the bike reaches its verified ceiling.
+3. Under the [hardware gate](HARDWARE_INTEGRATION.md), verify recovery and reset first. With explicit live authorization verify one level at a time from 13 through 16, including actual bike display, felt load and return to 5. Stop at the first mismatch. Keep the default ceiling at 12 until verified.
+
 ## Milestone status
 
 **Milestone 2 is open.** The rider completed the switchbacks descent with corner-speed preview. A moving start rejection disabled resistance before that run. The retry fix passed offline tests. Physical reset, fault handling and rearming still need verification.
@@ -40,7 +46,7 @@ The rider got back on course and started a fresh capture, but resistance stayed 
 | 4 · Ride workflow | Start and stop locally from desktop, compare HUD with saved samples and validate a `.FIT` round trip including a gap. Only on explicit upload choice, trigger Tudo export of the `.FIT` file; optional Tudo export failure leaves the ride usable. |
 | 5 · Route library and editing | Expand the proven single path to saved routes with elevation and checkpoints/segments. Verify [ordered checkpoint crossings](ROUTE_BUILDER.md) on bends and stacked roads, and tracking on edited paths with immediate takeover. |
 | 5 · Optional turns | At a reviewed junction, follow the planned branch hands-free by default. Verify an optional rider-selected exit and a missed choice without losing the route. |
-| 6 · Later extensions | Add virtual gearing, custom bike/rider assets and cycling HUD after graph routing and rights gates. Gate custom art separately on rights, mounting, animation and update smoke tests. |
+| 6 · Later extensions | Add custom bike/rider assets and cycling HUD after graph routing and rights gates. Gate custom art separately on rights, mounting, animation and update smoke tests. |
 
 ## Ride evidence and remaining checks
 
@@ -98,3 +104,6 @@ Live follow-up on the short loop passed four crossings into lap five. Rider ende
 Parked F7 loop confirmation passed helper and mock Lua checks. Verify the prompt, saved preference and CET display together in game.
 
 Rider confirmed F7 Infinite laps ON through a lap and a half. **Verified in game.** After reloading both mods, the rider confirmed the top-left lap count and the steering toggle. [Live HUD check](../experiments/PHASE1.md#opt-in-steering-display)
+
+## Long ride recording
+Source updated for continuous progress, checkpointed capture and offline segment recovery. See RIDE_TELEMETRY.md. Live multi-hour game validation and installed Lua refresh pending.

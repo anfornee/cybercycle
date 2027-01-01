@@ -45,7 +45,7 @@ RESISTANCE_INTERVAL = 1.0
 DIRCON_CONTROL_UUID = bytes.fromhex("00002ad900001000800000805f9b34fb")
 
 FIRST_SECTION = 225
-TRIAL_SECONDS = 30 * 60
+PROGRESS_TIMEOUT = 30 * 60
 PARKED_CLOCK_RESYNC_MAX = 30
 MAX_SAMPLE_AGE = 0.3
 TELEMETRY_TIMEOUT = 2.0
@@ -1219,7 +1219,8 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 	deadline = math.inf
 	last_seen = time.monotonic()
 	neutralized = False
-	trace = []
+	trace = deque(maxlen=36000)
+	last_progress = None
 	laps = 1
 	samples = follower.samples
 	if on_lap and checkpoint is None:
@@ -1358,7 +1359,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 				if control_speed < 0.5 <= derived:
 					control_speed = derived
 			if past is None:
-				deadline = now + TRIAL_SECONDS
+				deadline = now + PROGRESS_TIMEOUT
 			elif not 0 < t - past <= (TELEMETRY_TIMEOUT if follower.started else 0.2):
 				parked = (not follower.started and 0 < t - past <= PARKED_CLOCK_RESYNC_MAX
 					and abs(last_speed) < 0.1 and abs(pose.speed) < 0.1)
@@ -1404,6 +1405,9 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 			brake = 0.0
 			if live:
 				throttle, brake, target_speed_mps = live_drive(now, tspeed)
+			if last_progress is None or follower.total >= last_progress + 10:
+				last_progress = follower.total
+				deadline = now + PROGRESS_TIMEOUT
 			trace.append((t, follower.total, side, tspeed, steer, target_speed_mps, watts, grade, QZBridge.target_level(grade)))
 			if now >= next_display:
 				target = plan[int(follower.progress)]
@@ -1430,7 +1434,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 						send_key(GAMEPAD_X_SIGN * steer, throttle)
 					except TypeError:
 						send_key(GAMEPAD_X_SIGN * steer)
-		raise StopTrial("Trial expired")
+		raise StopTrial("Progress timeout")
 	except StopTrial as stop:
 		if loop_forever:
 			follower.record(sample_time, str(stop))

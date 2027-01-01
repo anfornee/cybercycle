@@ -646,3 +646,10 @@ Rider confirmed the parked selector ON choice through one and a half laps and re
 ### Launcher and loop ride
 
 2027-01-01 - GOG 2.51, CET 1.40.0, Night City Ghost Mode 0.1.16 BETA and Disable Car Chases random YAML. Expected direct QZ confirmation with the default route and parked replacement in F7. Rider saw Peaceful Rides On, reached QZ without a picker, switched to a test loop in game and rode several successful laps. No startup failure reported. The earlier QZ cause remains unknown. Offline launcher tests covered temporary mod files, running-game refusal and rollback. Live Off/On changes and pursuit suppression remain unverified. For normal play apply Off before starting the game. Keep test routes and ride files private.
+
+## Sustained recording
+Windows, Python with garmin-fit-sdk, synthetic 10,801 ticks. Run python -B -m unittest discover -s tests -p ride_recovery_test.py. Expected and observed one three-hour activity with one paused second, 1080 kJ and an unchanged damaged journal. Temporary directory cleans up automatically. Disk failure during append can leave an incomplete block. CET runtime and physical steering untested.
+
+## Gearing priority and long ride installation
+
+Windows, Python 3.14 and OBS Lua 5.1. Game closed. Backed up installed pose privately, copied repository init.lua and matched SHA-256. Compiled installed source. Replayed capture accumulator and flush with a counting sink at 10 Hz for three hours. Expected and observed 108000 samples, 107999 m and five retained heights. Desktop shortcut --check and --helper --help passed. Imported load_route resolved to experiments/route_trial.py. No game, bike or QZ calls. Live disk timing and physical ride pending. Restore the matching private backup with game closed if rollback is required.

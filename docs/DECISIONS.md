@@ -279,3 +279,10 @@ Apply Peaceful Rides explicitly with the game closed. Pair NightCityGhostMode's 
 ## Pre-game mode selection
 
 Replace manual Apply with mode selection. Regular play restores normal spawning and random chases and exits. Capture only and Full ride prepare both mods before game startup. Reopen while parked to start helpers only when both saved settings are On. Changing modes requires closing the game if the desired configuration differs. Saved state cannot prove runtime activation.
+
+## Long rides
+Renew steering timeouts with motion and progress. Preserve rider stop controls and append capture blocks within one clock. Use independent track boundaries for reconstruction and never extend virtual distance with bike speed.
+
+## Gearing priority and long ride installation
+
+Prioritize gearing alongside resistance recovery. Separate virtual shift behavior from the physically verified S29 range. Keep the level 12 ceiling pending rider verification.

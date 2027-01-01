@@ -69,7 +69,10 @@ def encode(rows):
 		sub_sport="virtual_activity", event_type="stop", message_index=0)
 	if "distance" in last:
 		summary["total_distance"] = last["distance"]
-	if all("altitude" in row for row in rows):
+	if all("power" in row for row in rows) and all(b["utc"] == a["utc"] + 1 for a,b in zip(rows, rows[1:])):
+		work = sum(row["power"] for row in rows[:-1])
+		summary.update(total_work=work, total_calories=round(work / (4184 * .24)))
+	if all("altitude" in row or row.get("telemetry_only") for row in rows) and any("altitude" in row for row in rows):
 		summary.update(total_ascent=round(ascent), total_descent=round(descent))
 	put("LAP", event="lap", **summary)
 	put("SESSION", event="session", first_lap_index=0, num_laps=1, **summary)
@@ -88,6 +91,39 @@ def verify(content, count=None):
 	if errors or not messages.get("record_mesgs") or (count and len(messages["record_mesgs"]) != count) or not messages.get("activity_mesgs"):
 		raise ValueError("FIT verification failed")
 	return messages
+
+
+def combine(segments, backup):
+	"""Merge chronological, independently clocked world tracks and UTC bike readings."""
+	world = {}
+	distance = 0.
+	number = 0
+	for track in segments:
+		previous = None
+		for row in track:
+			t = row["utc"]
+			if previous is not None and t <= previous["utc"]:
+				raise ValueError("Clock reset inside capture")
+			if world and t <= next(reversed(world)):
+				continue
+			if previous is None or t != previous["utc"] + 1:
+				number += 1
+			else:
+				step = row["distance"] - previous["distance"]
+				if step < 0:
+					raise ValueError("Distance reset")
+				distance += step
+			world[t] = dict(row, distance=distance, segment=number)
+			previous = row
+	if not world:
+		raise ValueError("No world samples")
+	for t in range(min(world), max(world)+1):
+		row = world.get(t, dict(utc=t, segment=-t, telemetry_only=True))
+		for field in ("power", "cadence"):
+			if field not in row and field in backup.get(t, {}):
+				row[field] = backup[t][field]
+		if not row.get("telemetry_only") or "power" in row or "cadence" in row:
+			yield row
 
 
 def export(source, recover_tail=False):

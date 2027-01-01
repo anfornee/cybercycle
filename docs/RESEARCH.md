@@ -291,3 +291,10 @@ Local toggle replay: acknowledged ON preceded an OFF rewrite at helper startup a
 F7 input mapping in game-mod/CyberCycleRoutes/CyberCycleRoutes.reds exposes left, right and back. selector.lua can consume these commands during confirmation without changing bindings. See tests/route_preview_test.py for the verified course and capture-only cases.
 
 CyberCyclePose rideNotice previously constructed the mode/lap heading before checking hideGuide. CyberCycleHUD also drew AUTO STEER independently. Both paths now use the alignment preference. Read lap directly from the current trial row to avoid showing a prior ride count.
+
+## Long ride evidence
+Inspect the former routeTrial.start and elapsed checks in CyberCyclePose and the former TRIAL_SECONDS in route_trial.py. Reproduce the three-hour FIT and interrupted-tail check with python -B -m unittest discover -s tests -p ride_recovery_test.py. Compare positive-only and all-record means separately. Integer summary rounding remains device-dependent.
+
+## Gearing priority and long ride installation
+
+Compare experiments/route_trial.py QZBridge._send_level with docs/HARDWARE_INTEGRATION.md. The signed 16-bit payload for 13 is 82 00 hex. A signed low byte would change the value. The phone decoding path remains unverified.

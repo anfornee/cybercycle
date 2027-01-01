@@ -22,7 +22,8 @@ class NoRedirect(HTTPRedirectHandler):
 		return None
 
 
-def upload(data):
+def upload(data, name=None):
+	filename = name if name and valid_name(name) else "CyberCycle"
 	base = os.environ["TUDO_URL"].rstrip("/")
 	url = urlsplit(base)
 	if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(:[0-9]+)?", base):
@@ -31,7 +32,7 @@ def upload(data):
 		raise ValueError("HTTPS required")
 	token = (Path.home() / ".cybercycle" / "import.key").read_text().strip()
 	boundary = uuid.uuid4().hex
-	header = f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="CyberCycle.fit"\r\nContent-Type: application/octet-stream\r\n\r\n'
+	header = f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}.fit"\r\nContent-Type: application/octet-stream\r\n\r\n'
 	body = header.encode() + data + f"\r\n--{boundary}--\r\n".encode()
 	request = Request(base + "/api/rides/import", body, {
 		"Content-Type": "multipart/form-data; boundary=" + boundary,
@@ -317,7 +318,7 @@ def action(source, command, show):
 			return
 		show(f"FIT saved locally | Uploading to Tudo... | {fit}")
 		try:
-			link = upload(data)
+			link = upload(data, ride_name(source)) if source.with_suffix(".name").exists() else upload(data)
 		except HTTPError as error:
 			show(f"FIT saved locally | Tudo HTTP {error.code} - check Tudo before retry | {fit}")
 		except KeyError:

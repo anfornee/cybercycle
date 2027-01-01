@@ -98,3 +98,13 @@ targets and threshold-dependent scores stay blank.
 A mocked CET replay held the displayed checkpoint and grade at 100 and 350 ms
 of missing position, then cleared both by 500 ms. A resistance state change
 cleared the hold immediately. Missing watts still triggered the stale warning.
+
+## Long sessions and multi-capture recovery
+
+Start and stop with the capture toggle. Start the helper before riding. The CET recorder appends batches of 256 poses to captures.txt with the original elapsed clock. Drive and event diagnostics flush alongside them. Stopping closes the tail. A crash can lose the pending batch and filesystem caches. Avoid saving a route from an unfinished batch. The HUD retains five metre heights and the helper keeps the latest 36,000 steering decisions for diagnostics. The FIT journal is separate and appends every second. A pause or realignment on the same route resumes the journal with a new segment. Explicit save or changing route ends that identity. Retain the journal and use History for interrupted tails. FIT encoding and verification still use memory proportional to saved seconds.
+
+The steering helper renews its 30-minute inactivity deadline on 10 m progress and CET renews on motion at 0.5 m/s. Focus, overrides, clock gaps, stale telemetry, helper silence and course completion still stop steering. The recorder can continue after steering stops. Update both the repo helper used by the launcher and the installed pose mod before live use.
+
+For offline repair, pass experiments.ride_fit.combine chronological lists of integer UTC-second rows with cumulative metres per capture and a UTC-keyed backup of watts and cadence. Screen alignment and warps first. Earlier tracks win overlaps. Clock resets within one input are rejected. Missing seconds and boundaries break distance and climbing. A bike-only second has no position and adds no timer interval. Use export on a fresh JSONL and verify before using History. Preserve the FIT and receipt together. A validated .name sidecar supplies the multipart filename. Tudo keys retries by exact content.
+
+For complete one-second power including zeros the session uses each reading until the next tick, excluding the final endpoint. Work in joules divided by 4184 and 0.24 gives estimated kcal at assumed 24% gross efficiency. A missing watt reading suppresses that estimate. No power integration across unknown intervals.

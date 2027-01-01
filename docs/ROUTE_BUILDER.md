@@ -70,7 +70,7 @@ Stop before saving. Save capture copies the entire appended captures.txt without
 
 ## Route library troubleshooting
 
-The helper must be running for save, load, refresh and lap requests. Wait for acknowledgement before issuing another command. After three seconds without a response check the launcher. The single request file can be replaced by another command. Save before starting another capture, even a brief one. A failed trace in an older session is ignored. Open paths stretched past 1.01 m by smoothing are resampled and checked before export. The current 30,001-point loader, 35-minute recorder and 30-minute trial constrain long courses.
+The helper must be running for save, load, refresh and lap requests. Wait for acknowledgement before issuing another command. After three seconds without a response check the launcher. The single request file can be replaced by another command. Save before starting another capture, even a brief one. A failed trace in an older session is ignored. Open paths stretched past 1.01 m by smoothing are resampled and checked before export. The 30,001-point route loader still limits course size. Active recording continues across laps. See RIDE_TELEMETRY.md for timeouts and recovery.
 
 ### Full ride after restart
 

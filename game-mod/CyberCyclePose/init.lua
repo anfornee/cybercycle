@@ -29,6 +29,7 @@ function capture.reset()
 	capture.stamp = nil
 	capture.distance = 0
 	capture.height = {}
+	capture.metres = 0
 	capture.fixedGain = 0
 	capture.gain = 0
 	capture.problem = nil
@@ -63,8 +64,10 @@ function capture.add(line)
 	local start = capture.distance
 	capture.distance = start + step
 	local h = capture.height
-	for metre = #h, math.floor(capture.distance) do
+	for metre = capture.metres, math.floor(capture.distance) do
 		local i = metre + 1
+		capture.metres = i
+		h[i-5] = nil
 		h[i] = last.z + (metre-start)/step * (z-last.z)
 		if i == 2 then
 			capture.fixedGain = math.max(0, h[2]-h[1])
@@ -75,8 +78,8 @@ function capture.add(line)
 		end
 	end
 	capture.gain = capture.fixedGain
-	for i = math.max(3, #h-1), #h do
-		local before = i == #h-1 and capture.previous or h[i-1]
+	for i = math.max(3, capture.metres-1), capture.metres do
+		local before = i == capture.metres-1 and capture.previous or h[i-1]
 		capture.gain = capture.gain + math.max(0, h[i]-before)
 	end
 end
@@ -434,6 +437,21 @@ local function saveCapture(name, rows)
 	if not written or not closed then error(writeError or closeError) end
 end
 
+function capture.flush()
+	saveCapture("captures.txt", samples)
+	capture.count = capture.count + #samples
+	samples = {}
+	if #driveSamples > 0 then
+		saveCapture("drive.txt", driveSamples)
+		driveSamples = {}
+	end
+	if #events > 0 then
+		saveCapture("driving-events.txt", events)
+		events = {}
+		previousEvent = nil
+	end
+end
+
 local function stopCapture()
 	local endedTrial = routeTrial ~= nil
 	endRoute("Capture ended")
@@ -441,6 +459,7 @@ local function stopCapture()
 	recovery = nil
 	recording = false
 	local ok, reason = pcall(saveCapture, "captures.txt", samples)
+	capture.count = capture.count + #samples
 	local message = "CCPose recording=false"
 	table.insert(events, "inputErrors=" .. actionErrors)
 	table.insert(events, string.format("mountedEvents=%d dropped=%d", matchingEvents, droppedGroups))
@@ -448,7 +467,7 @@ local function stopCapture()
 	local exported, problem = pcall(saveCapture, "driving-events.txt", events)
 	if not exported then print("CCPose event export failed: " .. tostring(problem)) end
 	if ok then
-		message = message .. " saved " .. #samples .. " samples"
+		message = message .. " saved " .. capture.count .. " samples"
 		if #driveSamples > 0 then
 			local saved, failure = pcall(saveCapture, "drive.txt", driveSamples)
 			if not saved then message = message .. " drive export failed: " .. tostring(failure) end
@@ -456,7 +475,7 @@ local function stopCapture()
 	else
 		message = message .. " export failed: " .. tostring(reason)
 	end
-	local result = ok and ("Capture stopped  |  Logged " .. #samples .. " samples") or "Capture export failed - check CET"
+	local result = ok and ("Capture stopped  |  Logged " .. capture.count .. " samples") or "Capture export failed - check CET"
 	feedback(result, endedTrial and "MANUAL STEERING" or "CAPTURE", ok and "info" or "error")
 	print(message)
 	spdlog.info(message)
@@ -666,11 +685,12 @@ end
 local function publishRoute()
 	local vehicle = manualVehicle()
 	if not vehicle or vehicle:GetEntityID().hash ~= routeTrial.id then return "Vehicle changed" end
-	if elapsed - routeTrial.start >= 30 * 60 then return "Time limit" end
+	if elapsed - (routeTrial.lastMotion or routeTrial.start) >= 30 * 60 then return "Motion timeout" end
 	local position, forward = vehicle:GetWorldPosition(), vehicle:GetWorldForward()
 	local speed = vehicle:GetCurrentSpeed()
 	if speed < 0 and speed > -0.2 then speed = 0 end
 	if speed < -0.1 then return "Speed invalid" end
+	if speed >= 0.5 then routeTrial.lastMotion = elapsed end
 	local file, reason = io.open("route-pose.txt", "w")
 	if not file then return tostring(reason) end
 	local written, failure = file:write(routeTrial.resuming and "resume " or "", string.format("%.4f %.5f %.5f %.5f %.6f %.6f %.5f%s\n",
@@ -815,6 +835,7 @@ registerHotkey("cybercycle_pose", "CyberCycle: toggle pose capture", function()
 	matchingEvents, droppedGroups = 0, 0
 	queued, mounts, failures = 0, 0, 0
 	capture.reset()
+	capture.count = 0
 	recording = true
 	requestSent = false
 	feedback("Capture started", "CAPTURE")
@@ -1008,7 +1029,15 @@ registerForEvent("onUpdate", function(dt)
 	spdlog.info(line)
 	table.insert(samples, line)
 	capture.add(line)
-	if not ok or elapsed >= 35 * 60 then stopCapture() end
+	if #samples >= 256 then
+		local saved, reason = pcall(capture.flush)
+		if not saved then
+			spdlog.error(tostring(reason))
+			feedback("Disk error - check capture files")
+			ok = false
+		end
+	end
+	if not ok then stopCapture() end
 
 end)
 
