@@ -642,3 +642,7 @@ Python -B unittest discover -s tests -p "*test.py" passed 97 tests in the tempor
 Rider confirmed the parked selector ON choice through one and a half laps and reported a persistent steering/lap row. Use OBS Lua 5.1 offline with synthetic active lap 3, fake GetMod, hotkey callbacks and label collector. Expect and observed LAP 3 at x=112 in Workout with routine guidance hidden. Toggle twice for visible steering and hidden again. Resistance OFF, waiting prompt and manual stop remained available. In-memory mocks require no cleanup.
 
 **Live verification passed.** After reloading the updated CyberCyclePose and CyberCycleHUD mods, the rider confirmed that the lap count looked good in the top-left workout panel and the alignment hotkey showed and hid steering details.
+
+### Launcher and loop ride
+
+2027-01-01 - GOG 2.51, CET 1.40.0, Night City Ghost Mode 0.1.16 BETA and Disable Car Chases random YAML. Expected direct QZ confirmation with the default route and parked replacement in F7. Rider saw Peaceful Rides On, reached QZ without a picker, switched to a test loop in game and rode several successful laps. No startup failure reported. The earlier QZ cause remains unknown. Offline launcher tests covered temporary mod files, running-game refusal and rollback. Live Off/On changes and pursuit suppression remain unverified. For normal play apply Off before starting the game. Keep test routes and ride files private.

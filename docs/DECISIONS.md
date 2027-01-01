@@ -269,3 +269,9 @@ Keep the parked lap preference by route hash separately from effective mode. An 
 Use a single confirmation for F7 route replacement and lap choice. The helper owns eligibility and persisted mode. Preview, navigation and cancellation leave the parked setting alone.
 
 Show current lap beside LIVE RIDE from active helper progress. Use the existing alignment toggle for routine steering cues and fallback text. Keep manual takeover, parked instructions and load warnings visible.
+
+## 2027-01-01 - Ride startup and Peaceful Rides
+
+Skip the desktop picker when local-data/6th-street.json exists. Keep parked F7 replacement, QZ confirmation, explicit arming and the separate trial toggle. The cause of the previous QZ failure is unconfirmed.
+
+Apply Peaceful Rides explicitly with the game closed. Pair NightCityGhostMode's saved ON/OFF with the random chase YAML enabled or renamed to .yaml.disabled. The setting persists across launches and has no authority over resistance or faults.

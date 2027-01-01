@@ -18,7 +18,7 @@ Start CyberCycle Ride and choose a helper mode. With CET closed, stop the bike, 
 
 The left trace is the recorded line in local game coordinates. The right chart shows height relative to the start. The red square and the vertical cursor follow the same distance, including on overlapping roads. The cursor begins at the high point. White marks the start and red marks the finish. Closed routes can share these points. The samples simplify the display. The helper loads the full validated JSON path.
 
-**Capture only** lets you browse and validate a route. **Full ride** opens the desktop route picker with 6th-street.json preselected when available. Press Enter to use it. F7 can replace the route while parked. Wait for Loaded, then close. Loading leaves the route trial off. A separate explicit trial toggle is still required. Press refresh after a save, a helper restart or a route edit. If the helper is missing, the selector times out. Save actions remain available in the CET library.
+**Capture only** lets you browse and validate a route. **Full ride** loads 6th-street.json automatically and opens the desktop picker only if it is missing. F7 can replace the route while parked. Wait for Loaded, then close. Loading leaves the route trial off. A separate explicit trial toggle is still required. Press refresh after a save, a helper restart or a route edit. If the helper is missing, the selector times out. Save actions remain available in the CET library.
 
 ### Installation
 

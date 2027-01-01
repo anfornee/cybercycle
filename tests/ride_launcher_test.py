@@ -15,7 +15,7 @@ class PickerTest(unittest.TestCase):
 			private = root / "local-data"
 			private.mkdir()
 			exports = root / "exports"
-			for folder, height in [(private, 0), (exports, 1), (private, 0)]:
+			for folder, height in [(exports, 1), (private, 0), (private, 0)]:
 				folder.mkdir(exist_ok=True)
 				target = folder / "6th-street.json"
 				points = [[i, 0, height] for i in range(13)]
@@ -31,9 +31,45 @@ class PickerTest(unittest.TestCase):
 				):
 					launcher.check.return_value = load
 					launcher.main()
-					self.assertEqual(picker.call_args.kwargs["initialdir"], private)
-					self.assertEqual(picker.call_args.kwargs["initialfile"], "6th-street.json")
+					if folder == private:
+						picker.assert_not_called()
+					else:
+						picker.assert_called_once()
 					load.assert_called_once_with(target)
 					for command in launcher.commands(target, "123", "", root / "test.log", 456):
 						self.assertIn(target, command)
 					self.assertEqual(route_trial.load_route(target), points)
+
+
+class PeacefulTest(unittest.TestCase):
+	def setUp(self):
+		temp = tempfile.TemporaryDirectory()
+		self.addCleanup(temp.cleanup)
+		root = Path(temp.name)
+		mods = root / "bin/x64/plugins/cyber_engine_tweaks/mods"
+		self.state = mods / "NightCityGhostMode/ghost_mode_state.dat"
+		self.active = root / "r6/tweaks/disablecarchasesrandom.yaml"
+		for path in (self.state, self.active):
+			path.parent.mkdir(parents=True)
+		self.state.write_bytes(b"OFF\n")
+		self.active.write_bytes(b"example")
+		self.enterContext(patch.object(launcher, "mods", mods))
+		self.game = self.enterContext(patch.object(launcher, "running_game", return_value=""))
+
+	def test_mixed_and_roundtrip(self):
+		self.assertEqual(launcher.peaceful_status(), "Mixed")
+		for enabled in (False, False, True, True):
+			launcher.apply_peaceful(enabled)
+			self.assertEqual(launcher.peaceful_status(), "On" if enabled else "Off")
+		self.assertEqual(self.active.read_bytes(), b"example")
+
+	def test_busy_and_failed_write(self):
+		launcher.apply_peaceful(False)
+		self.game.return_value = "123"
+		with self.assertRaises(RuntimeError):
+			launcher.apply_peaceful(True)
+		self.assertEqual(launcher.peaceful_status(), "Off")
+		self.game.return_value = ""
+		with patch.object(launcher, "save_ghost", side_effect=PermissionError), self.assertRaises(PermissionError):
+			launcher.apply_peaceful(True)
+		self.assertEqual(launcher.peaceful_status(), "Off")

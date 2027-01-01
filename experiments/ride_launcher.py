@@ -36,7 +36,7 @@ def check():
 	return route_trial.load_route
 
 
-def game_pid():
+def running_game():
 	command = """
 	$ErrorActionPreference='Stop'
 	$other=Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe' OR Name='py.exe'" |
@@ -47,6 +47,11 @@ def game_pid():
 									text=True, creationflags=subprocess.CREATE_NO_WINDOW).strip()
 	if result == "busy":
 		raise RuntimeError("An existing ride or history process is running. Stop it before launching.")
+	return result
+
+
+def game_pid():
+	result = running_game()
 	if not result.isdigit():
 		raise RuntimeError("Start Cyberpunk 2077 and load your save while parked, then open this shortcut.")
 	return result
@@ -113,6 +118,98 @@ def capture_only():
 		time.sleep(0.15)
 
 
+def peaceful_files():
+	state = mods / "NightCityGhostMode" / "ghost_mode_state.dat"
+	active = mods.parents[4] / "r6" / "tweaks" / "disablecarchasesrandom.yaml"
+	disabled = active.with_suffix(".yaml.disabled")
+	if active.is_file() == disabled.is_file():
+		raise RuntimeError("Expected exactly one random chase file (.yaml or .yaml.disabled).")
+	value = state.read_bytes()
+	if value.strip() not in (b"ON", b"OFF"):
+		raise RuntimeError("Unknown Ghost Mode setting.")
+	return state, value, active, disabled
+
+
+def peaceful_status():
+	_, value, active, _ = peaceful_files()
+	if (value.strip() == b"ON") != active.is_file():
+		return "Mixed"
+	return "On" if active.is_file() else "Off"
+
+
+def save_ghost(state, data):
+	from tempfile import NamedTemporaryFile
+	with NamedTemporaryFile(dir=state.parent, delete=False) as temp:
+		path = Path(temp.name)
+		try:
+			temp.write(data)
+			temp.close()
+			path.replace(state)
+		finally:
+			path.unlink(missing_ok=True)
+
+
+def apply_peaceful(enabled):
+	if running_game():
+		raise RuntimeError("Close Cyberpunk before changing Peaceful Rides.")
+	state, original, active, disabled = peaceful_files()
+	source, target = (disabled, active) if enabled else (active, disabled)
+	rename = source.is_file()
+	if rename:
+		source.rename(target)
+	try:
+		if (original.strip() == b"ON") != enabled:
+			save_ghost(state, b"ON\n" if enabled else b"OFF\n")
+		if peaceful_status() != ("On" if enabled else "Off"):
+			raise RuntimeError("Could not verify Peaceful Rides.")
+	except Exception:
+		try:
+			if state.read_bytes() != original:
+				save_ghost(state, original)
+		finally:
+			if rename:
+				target.rename(source)
+		raise
+
+
+def peaceful_panel(panel):
+	row = tk.Frame(panel)
+	row.pack(fill="x", pady=(14, 0))
+	value = tk.IntVar()
+	status = tk.Label(row)
+	button = tk.Button(row, text="Apply")
+	check = tk.Checkbutton(row, text="Peaceful Rides", variable=value,
+							tristatevalue=-1, onvalue=1, offvalue=0)
+
+	def refresh():
+		try:
+			current = peaceful_status()
+		except (OSError, RuntimeError) as error:
+			status.config(text="Unavailable")
+			check.config(state="disabled")
+			button.config(state="disabled")
+			print("Peaceful Rides:", error)
+			return
+		value.set({"On": 1, "Off": 0, "Mixed": -1}[current])
+		status.config(text="Saved: " + current)
+
+	def apply():
+		if value.get() == -1:
+			return
+		try:
+			apply_peaceful(bool(value.get()))
+		except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+			messagebox.showerror("Peaceful Rides", str(error), parent=panel)
+		refresh()
+
+	check.pack(side="left")
+	status.pack(side="left", padx=8)
+	button.config(command=apply)
+	button.pack(side="right")
+	refresh()
+	tk.Label(panel, text="Apply before starting the game. Then reopen while parked.").pack(anchor="w")
+
+
 def choose_mode(window):
 	window.title("CyberCycle Ride")
 	window.resizable(False, False)
@@ -128,9 +225,10 @@ def choose_mode(window):
 	panel = tk.Frame(window, padx=24, pady=18)
 	panel.pack()
 	tk.Label(panel, text="Choose a mode", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+	peaceful_panel(panel)
 	for mode, title, detail in (
 		("capture", "Capture only", "Record and save routes without a bike connection."),
-		("ride", "Full ride", "Choose a route and confirm QZ and ride controls."),
+		("ride", "Full ride", "6th Street by default. Change routes while parked with F7."),
 	):
 		tk.Button(panel, text=title, command=lambda m=mode: select(m),
 				font=("Segoe UI", 11), pady=5).pack(fill="x", pady=(14, 3))
@@ -175,13 +273,14 @@ def main():
 	load = check()
 	pid = game_pid()
 	default = private / "6th-street.json"
-	folder = private if default.is_file() else repo / "exports"
-	selected = filedialog.askopenfilename(parent=window, title="CyberCycle | Choose your route",
-		initialdir=folder, initialfile=default.name if default.is_file() else "",
-		filetypes=[("Ride route", "*.json")])
-	if not selected:
-		return
-	route = Path(selected)
+	route = default
+	if not default.is_file():
+		selected = filedialog.askopenfilename(parent=window, title="6th Street missing | Choose a route",
+			initialdir=repo / "exports", filetypes=[("Ride route", "*.json")])
+		if not selected:
+			window.destroy()
+			return
+		route = Path(selected)
 	points = load(route)
 	address = simpledialog.askstring("CyberCycle | QZ", "Confirm your phone's QZ DirCon IPv4 address and port",
 									initialvalue=endpoint, parent=window)

@@ -11,7 +11,7 @@ The rider got back on course and started a fresh capture, but resistance stayed 
 ### Follow-up status
 
 1. **Ride saving and FIT recovery.** Completed. The first and final partial rides each had an intact journal, a verified FIT and a matching Tudo receipt. The final display stalled. Restart recovery checks local evidence and never replays a transfer. The rider confirmed [Save Ride and History](RIDE_TELEMETRY.md#ride-history-and-explicit-tudo-import) and a short ride saved and uploaded to Tudo. Keyboard input passed offline and awaits a parked check after restarting the game.
-2. **Full ride startup.** Completed. Both launchers restore the desktop picker with 6th Street preselected when available. The rider can replace the route while parked in F7. Starting the trial still requires a separate toggle.
+2. **Full ride startup.** Completed. Full ride loads 6th Street automatically and prompts only if missing. The rider can replace the route while parked in F7. Starting the trial still requires a separate toggle. Rider verified direct QZ startup, parked F7 replacement and multiple laps on a test loop.
 3. **Resistance recovery.** A new capture worked after the divider strike, but resistance stayed off. Trace the first fault and verify deliberate parked rearming under the hardware gate below.
 
 ### Other ride findings and requests
@@ -20,7 +20,7 @@ The rider got back on course and started a fresh capture, but resistance stayed 
 - **Ride naming.** Implemented. Type directly or use the controller picker. Blank uses the ride ID. Verify keyboard focus and cancellation while parked.
 - **Parked route naming and refresh.** Keyboard naming, saving and automatic F7 refresh passed in Capture Only. Verify Full Ride refresh and controller entry in game. [Live check](../experiments/PHASE1.md#live-f7-save-and-refresh).
 - **F7 closes while typing a route name.** The rider reported the picker closing while entering `welcome-to-night-city`. Reproduce while parked, identify which key or binding closes the picker, and check input focus. Verify that typing the full name keeps the editor open, Enter reviews and confirms, and Esc still cancels.
-- **Peaceful rides.** A shootout interrupted a capture with Ghost Mode enabled. Check for a built-in setting and test [Disable Car Chases](https://www.nexusmods.com/cyberpunk2077/mods/30554) for pursuit of V and [Invisibility on Demand](https://www.nexusmods.com/cyberpunk2077/mods/26514) for mounted detection. The former leaves gang-on-gang battles and scripted chases active. Check version compatibility and replay the affected stretch with Ghost Mode. Record enemy targeting, crossfire and vehicle impacts separately. Both options remain untested locally.
+- **Peaceful rides.** The launcher showed Saved: On during a successful multi-lap ride. With the game closed, Apply pairs Night City Ghost Mode with the random-only Disable Car Chases tweak. A prior shootout occurred with Ghost Mode alone. Pursuit suppression, mounted targeting and crossfire remain unverified. Avoid recurring firefights and record targeting, combat state, gunfire, pursuit, impacts and segment if interrupted. [Ride check](../experiments/PHASE1.md#launcher-and-loop-ride)
 - **Road visibility accepted in game.** The rider confirmed the bottom metrics and left Route stack after CET reload. [Live HUD check](../experiments/PHASE1.md#live-hud-check). Live NP timing and gap recovery still need confirmation.
 
 ## Milestone status
