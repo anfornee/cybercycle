@@ -172,42 +172,27 @@ def apply_peaceful(enabled):
 		raise
 
 
-def peaceful_panel(panel):
-	row = tk.Frame(panel)
-	row.pack(fill="x", pady=(14, 0))
-	value = tk.IntVar()
-	status = tk.Label(row)
-	button = tk.Button(row, text="Apply")
-	check = tk.Checkbutton(row, text="Peaceful Rides", variable=value,
-							tristatevalue=-1, onvalue=1, offvalue=0)
-
-	def refresh():
-		try:
-			current = peaceful_status()
-		except (OSError, RuntimeError) as error:
-			status.config(text="Unavailable")
-			check.config(state="disabled")
-			button.config(state="disabled")
-			print("Peaceful Rides:", error)
-			return
-		value.set({"On": 1, "Off": 0, "Mixed": -1}[current])
-		status.config(text="Saved: " + current)
-
-	def apply():
-		if value.get() == -1:
-			return
-		try:
-			apply_peaceful(bool(value.get()))
-		except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-			messagebox.showerror("Peaceful Rides", str(error), parent=panel)
-		refresh()
-
-	check.pack(side="left")
-	status.pack(side="left", padx=8)
-	button.config(command=apply)
-	button.pack(side="right")
-	refresh()
-	tk.Label(panel, text="Apply before starting the game. Then reopen while parked.").pack(anchor="w")
+def prepare_mode(window, mode):
+	"""Return True only for a ride or capture in an already prepared game."""
+	try:
+		if running_game():
+			if mode == "play" or peaceful_status() != "On":
+				messagebox.showwarning("CyberCycle Ride",
+					"Close Cyberpunk and select this mode again before starting the game.",
+					parent=window)
+				return False
+			return True
+		apply_peaceful(mode != "play")
+	except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+		messagebox.showerror("Peaceful Rides", str(error), parent=window)
+		return False
+	if mode == "play":
+		message = "Peaceful Rides is off. Start Cyberpunk normally for regular play."
+	else:
+		title = "Capture only" if mode == "capture" else "Full ride"
+		message = f"Peaceful Rides is on. Start Cyberpunk, load your save, then reopen CyberCycle Ride and select {title} while parked."
+	messagebox.showinfo("CyberCycle Ride", message, parent=window)
+	return False
 
 
 def choose_mode(window):
@@ -225,10 +210,16 @@ def choose_mode(window):
 	panel = tk.Frame(window, padx=24, pady=18)
 	panel.pack()
 	tk.Label(panel, text="Choose a mode", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-	peaceful_panel(panel)
+	try:
+		status = peaceful_status()
+	except (OSError, RuntimeError):
+		status = "Unavailable"
+	tk.Label(panel, text="Peaceful Rides: " + status, pady=5).pack(anchor="w")
+	tk.Label(panel, text="Choose before game startup. Reopen while parked for capture or riding.").pack(anchor="w")
 	for mode, title, detail in (
-		("capture", "Capture only", "Record and save routes without a bike connection."),
-		("ride", "Full ride", "6th Street by default. Change routes while parked with F7."),
+		("play", "Regular play", "Turn off Ghost Mode and random chase suppression, then exit."),
+		("capture", "Capture only", "Enable Peaceful Rides and record routes without a bike connection."),
+		("ride", "Full ride", "Enable Peaceful Rides and load 6th Street. Change routes with F7."),
 	):
 		tk.Button(panel, text=title, command=lambda m=mode: select(m),
 				font=("Segoe UI", 11), pady=5).pack(fill="x", pady=(14, 3))
@@ -265,6 +256,9 @@ def main():
 	if not lock or ctypes.windll.kernel32.GetLastError() == 183:
 		messagebox.showinfo("CyberCycle Ride", "Another session is already running. "
 							"Stop it before switching modes.", parent=window)
+		window.destroy()
+		return
+	if not prepare_mode(window, mode):
 		window.destroy()
 		return
 	if mode == "capture":

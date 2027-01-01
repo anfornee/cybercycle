@@ -275,3 +275,7 @@ Show current lap beside LIVE RIDE from active helper progress. Use the existing 
 Skip the desktop picker when local-data/6th-street.json exists. Keep parked F7 replacement, QZ confirmation, explicit arming and the separate trial toggle. The cause of the previous QZ failure is unconfirmed.
 
 Apply Peaceful Rides explicitly with the game closed. Pair NightCityGhostMode's saved ON/OFF with the random chase YAML enabled or renamed to .yaml.disabled. The setting persists across launches and has no authority over resistance or faults.
+
+## Pre-game mode selection
+
+Replace manual Apply with mode selection. Regular play restores normal spawning and random chases and exits. Capture only and Full ride prepare both mods before game startup. Reopen while parked to start helpers only when both saved settings are On. Changing modes requires closing the game if the desired configuration differs. Saved state cannot prove runtime activation.

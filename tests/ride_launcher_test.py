@@ -22,7 +22,7 @@ class PickerTest(unittest.TestCase):
 				target.write_text(json.dumps({"version": 1, "path": points}))
 				with (
 					patch.multiple(launcher, repo=root, private=private, tk=Mock(), ctypes=Mock(),
-						check=Mock(return_value=route_trial.load_route), game_pid=Mock(return_value=123),
+						prepare_mode=Mock(return_value=True), check=Mock(return_value=route_trial.load_route), game_pid=Mock(return_value=123),
 						choose_mode=Mock(return_value="ride")),
 					patch.object(launcher.sys, "argv", ["ride_launcher.py"]),
 					patch.object(launcher.filedialog, "askopenfilename", return_value=str(target)) as picker,
@@ -73,3 +73,20 @@ class PeacefulTest(unittest.TestCase):
 		with patch.object(launcher, "save_ghost", side_effect=PermissionError), self.assertRaises(PermissionError):
 			launcher.apply_peaceful(True)
 		self.assertEqual(launcher.peaceful_status(), "Off")
+
+	def test_pre_game_modes_and_running_game(self):
+		with patch.object(launcher, "messagebox") as dialogs:
+			for mode in ("capture", "ride"):
+				self.game.return_value = ""
+				self.assertFalse(launcher.prepare_mode(None, "play"))
+				self.assertEqual(launcher.peaceful_status(), "Off")
+				self.game.return_value = "123"
+				self.assertFalse(launcher.prepare_mode(None, mode))
+				self.assertEqual(launcher.peaceful_status(), "Off")
+				self.game.return_value = ""
+				self.assertFalse(launcher.prepare_mode(None, mode))
+				self.assertEqual(launcher.peaceful_status(), "On")
+				self.game.return_value = "123"
+				self.assertFalse(launcher.prepare_mode(None, "play"))
+				self.assertTrue(launcher.prepare_mode(None, mode))
+			dialogs.showerror.assert_not_called()
