@@ -2,6 +2,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import json
+import bisect
 import math
 import time
 import uuid
@@ -132,6 +133,7 @@ class Recorder:
 		self.last = None
 		self.segment = 0
 		self.distance = 0
+		self.axis_points = None
 		self.position = None
 		self.reason = "Paused"
 		self.pending = []
@@ -142,6 +144,18 @@ class Recorder:
 		self.position = None
 		if complete:
 			self.reason = "Route complete"
+
+	def altitude(self, position):
+		if self.axis_points is not self.points:
+			self.axis_points = self.points
+			self.axis = [0.]
+			for a, b in zip(self.points, self.points[1:]):
+				self.axis.append(self.axis[-1] + math.dist(a[:2], b[:2]))
+		if not self.axis[-1]:
+			return self.points[min(round(position),len(self.points)-1)][2]
+		if self.points[0] == self.points[-1]:
+			position %= self.axis[-1]
+		return self.points[min(bisect.bisect_left(self.axis, position),len(self.points)-1)][2]
 
 	def sample(self, t, position, watts, rpm, speed, grade, xy=None):
 		if self.last is not None and t <= self.last:
@@ -158,7 +172,7 @@ class Recorder:
 		self.last = t
 		self.reason = "Paused"
 		row = dict(utc=t, segment=self.segment, distance=self.distance,
-			altitude=self.points[min(round(position), len(self.points)-1)][2])
+			altitude=self.altitude(position))
 		if self.route:
 			row["route"] = self.route
 		if xy is not None:
@@ -329,7 +343,7 @@ def observe(pose, hud, recorder):
 						route_revision = revision
 				feed = hud / "ride.txt"
 				v = feed.read_text().split() if feed.exists() else []
-				if len(v) == 18 and v[0] != last_seq and 0 <= now - feed.stat().st_mtime < .65:
+				if len(v) in (18,19) and v[0] != last_seq and 0 <= now - feed.stat().st_mtime < .65:
 					last_seq = v[0]
 					if v[4] != "--" or ("Waiting for QZ power" in row and recorder.position is not None):
 						if recorder.position is None:
@@ -343,7 +357,7 @@ def observe(pose, hud, recorder):
 						xy = None
 						if len(fields) >= 7 and 0 <= now - pose_file.stat().st_mtime < .55:
 							xy = float(fields[1]), float(fields[2])
-						recorder.sample(int(now), read(4) if v[4] != "--" else recorder.position,
+						recorder.sample(int(now), read(18 if len(v) == 19 else 4) if v[4] != "--" else recorder.position,
 							read(2), read(9), speed / 2.23694 if speed is not None else None, read(3), xy)
 						seen = time.monotonic()
 			if seen is not None and time.monotonic() - seen > 2:

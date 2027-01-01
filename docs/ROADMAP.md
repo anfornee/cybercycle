@@ -55,8 +55,7 @@ Private route files and QZ recordings stay local. Keep the helper off between te
 
 The rider confirmed capture-only saving, library availability and lap toggle feedback in CET. The [parked selector](ROUTE_BUILDER.md#parked-route-selector) now supports controller browsing and linked previews with the CET overlay closed. Keep the CET panel for saving captures and routes.
 
-Loop handling now includes save-time loop closure attempts for near-loop captures and an in-panel infinite-laps toggle for closed routes.
-Current rider sessions still show end-of-lap reference loss on loop routes. Treat loop mode as experimental and use single-lap routes for current ride sessions.
+**Experimental laps · four live crossings passed.** The rider reported end-of-lap reference loss. The old helper also counted on exceptions and requested a parked rejoin while moving. The [recorded seam prototype](ROUTE_BUILDER.md#recorded-seams) uses local projection through the join. Keep single rides as the accepted baseline. A future separately authorized trial should confirm three outbound crossings with continued steering, lap display, continuous workout and saved totals, and fault retention. Use the [offline evidence](../experiments/PHASE1.md#recorded-seam-replay) to distinguish a failed projection from a later stop.
 
 ## Live HUD verification
 
@@ -91,3 +90,11 @@ Next verify automatic completion, the restored save result after a live helper r
 ### Full ride after restart
 
 The mocked restart test covers 6th Street with an empty or populated exports folder. Check the desktop default on the next launch. The rider restored QZ connectivity after reopening QZ. Whether that resolved the earlier refusal remains uncertain. The separate resistance recovery gate stays open.
+
+Second live attempt still used single-pass mode after an acknowledged ON. Route-specific preference restoration passed offline. The next live ride reached lap five.
+
+Live follow-up on the short loop passed four crossings into lap five. Rider ended telemetry. FIT distance accumulated across laps. See [live evidence](../experiments/PHASE1.md#live-loop-replay-confirmation). Longer routes and fault recovery remain separate checks.
+
+Parked F7 loop confirmation passed helper and mock Lua checks. Verify the prompt, saved preference and CET display together in game.
+
+Rider confirmed F7 Infinite laps ON through a lap and a half. **Verified in game.** After reloading both mods, the rider confirmed the top-left lap count and the steering toggle. [Live HUD check](../experiments/PHASE1.md#opt-in-steering-display)

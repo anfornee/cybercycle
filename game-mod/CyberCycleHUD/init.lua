@@ -37,7 +37,7 @@ registerForEvent("onUpdate", function(dt)
 	file:close()
 	local row = {}
 	for token in (line or ""):gmatch("%S+") do row[#row+1] = token end
-	if (#row == 18 or #row == 11) and row[1] ~= previous then
+	if (#row == 19 or #row == 18 or #row == 11) and row[1] ~= previous then
 		if previous then
 			if row[7] ~= data[7] or (tonumber(row[1]) or 0) <= (tonumber(previous) or 0) then clearMotion() end
 			if tonumber(row[2]) and tonumber(row[5]) and tonumber(row[6]) then
@@ -152,6 +152,8 @@ local function render()
 	local v = age < 0.65 and data or {}
 	local armed = v[7] == "ARMED"
 	local riding = tonumber(v[2]) ~= nil
+	local lap = available and pose and pose.activeLap and pose.activeLap()
+	local alignment = available and pose and pose.showAlignment and pose.showAlignment()
 	local stale = not tonumber(v[3])
 	local function fmt(i, pattern, factor)
 		local n = tonumber(v[i])
@@ -161,6 +163,7 @@ local function render()
 		label(11, 6, 17, "CYBERCYCLE", cyan)
 		label(133, 9, 11, "2077", white)
 		label(11, 26, 12, riding and "LIVE RIDE" or "WAITING", amber)
+		if lap then label(112, 26, 12, "LAP " .. tostring(lap), white) end
 		for i, title in ipairs({"INTERVAL", "STEP", "TIME LEFT", "TARGET W", "INTENSITY"}) do
 			label(11, 27 + i * 18, 12, title)
 			label(138, 27 + i * 18, 12, "--")
@@ -220,10 +223,8 @@ local function render()
 		label(190, 129, 16, "TARGET " .. (v[9] or "--"), amber)
 		if manual then
 			label(342, 130, 15, "MANUAL", amber)
-		else
-			label(342, 130, 15, riding and "AUTO STEER" or "--", cyan)
-		end
-		if riding and not manual and available and pose and pose.showAlignment and pose.showAlignment() then
+		elseif riding and alignment then
+			label(342, 130, 15, "AUTO STEER", cyan)
 			label(451, 131, 13, "LINE " .. v[11])
 		end
 		label(528, 128, 16, "")
@@ -244,7 +245,7 @@ local function render()
 		label(10, 5, 12, "ROUTE")
 		label(10, 20, 15, name and name:sub(1, 22), white)
 		label(10, 43, 12, "CHECKPOINT")
-		label(104, 43, 12, progress and total and string.format("%d/%d", math.floor(progress)+1, total+1))
+		label(104, 43, 12, progress and total and string.format("%d/%d", math.floor(progress), math.floor(total)))
 		label(10, 64, 12, "TO GO / MI")
 		label(122, 64, 12, total and string.format("%.2f", math.max(0, total-(progress or 0))/1609.344))
 		label(10, 85, 12, "GRADE")

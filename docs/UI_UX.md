@@ -27,7 +27,7 @@ Copy [CyberCycleHUD](../game-mod/CyberCycleHUD/init.lua) into the CET mods direc
 
 The left column stacks Workout, Route, Resistance, Load and optional Capture at a shared width of 190 scaled units. The right side is clear for the minimap and objectives.
 
-The ride panel sits bottom center, 12 scaled units above the edge. Its base height is 154, down from 166. Notices grow upward. Bind **CyberCycle: toggle alignment helper** in CET to show line offset and direction during testing. Toggle again to hide them. Pose defaults to hidden on reload. ALIGN BIKE corrections, capture feedback, steering warnings and resistance status stay available. The separate fallback guide follows the same setting for routine alignment.
+The ride panel sits bottom center, 12 scaled units above the edge. Its base height is 154, down from 166. Notices grow upward. The top-left workout panel shows the current lap next to LIVE RIDE during active route progress. The rider [verified the placement and steering toggle in game](../experiments/PHASE1.md#opt-in-steering-display). Routine steering text starts hidden after reload. Bind **CyberCycle: toggle alignment helper** in CET to show steering cues, AUTO STEER and line offset during testing. Toggle again to hide them. ALIGN BIKE corrections, capture feedback, steering warnings and resistance status stay available. The separate fallback guide follows the same setting for routine alignment.
 
 NP W uses field 16. A gap breaks the rolling window but retains earned workout NP. A frozen sequence blanks the display at 0.65 seconds. A new workout starts with blank NP.
 

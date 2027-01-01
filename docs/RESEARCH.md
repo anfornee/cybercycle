@@ -281,3 +281,13 @@ Retain the bottom ride panel and left Route stack following the [rider check](..
 The [parked save check](../experiments/PHASE1.md#parked-route-save) exposed a manual refresh step after successful keyboard entry. The picker previously showed a hint without requesting new rows.
 
 [Live F7 verification](../experiments/PHASE1.md#live-f7-save-and-refresh) confirmed that the updated helper accepted save requests after restart and returned three Capture Only previews after a successful save.
+
+## Reference loss at the lap boundary
+
+On db4e7a5 inspect experiments/route_trial.py Follower.rejoin, Follower.step and follow. The old last-24-sample relaxation and last-12-sample exception handler used sample indices. The handler counted before validating the moving retry. Call parked rejoin on a synthetic straight at speed 5 with relaxed and allow_ambiguous enabled to observe the speed rejection. The panel echoed a mode file while the caller checked XY under 0.25 m independently of the saved flag. Review tests/route_loop_test.py for the replacement replay. Assumption: XY world units are metres. Open question: did the reported ride lose local projection before the retry or during handoff? Only a time-aligned seam trace can distinguish them.
+
+Local toggle replay: acknowledged ON preceded an OFF rewrite at helper startup and later selector success. The old run_trial cleared the only preference on any ineligible route. Startup route identity was not recorded. See the restart regression in tests/route_loop_test.py.
+
+F7 input mapping in game-mod/CyberCycleRoutes/CyberCycleRoutes.reds exposes left, right and back. selector.lua can consume these commands during confirmation without changing bindings. See tests/route_preview_test.py for the verified course and capture-only cases.
+
+CyberCyclePose rideNotice previously constructed the mode/lap heading before checking hideGuide. CyberCycleHUD also drew AUTO STEER independently. Both paths now use the alignment preference. Read lap directly from the current trial row to avoid showing a prior ride count.

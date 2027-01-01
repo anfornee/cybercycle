@@ -93,11 +93,12 @@ def mirror(log, pose, out):
 					sample["cadence"] if fresh and sample["cadence"] is not None and sample["cadence"] < 32767 else "--", "LEFT" if "to LEFT" in row else "RIGHT" if "to RIGHT" in row else "CENTER"]
 				# A stopped bike still has a live session and real zero-watt samples.
 				waiting = active and "Waiting for QZ power" in row
-				distance = float(progress[1]) if moving else stats.progress if waiting else None
+				total = re.search(r"\| Total ([0-9.]+)", row)
+				distance = float(total[1] if total else progress[1]) if moving else stats.progress if waiting else None
 				stopped = message == "stop" or "Steering | OFF" in row
 				values.extend(feed.update(time.monotonic(), distance,
 					sample["watts"] if fresh else None, stopped))
-				# Keep the existing 18-field telemetry contract for other consumers.
+				# Preserve fields 1-18. Field 19 carries absolute route metres while moving.
 				meta = (str(route.resolve()), len(stats.ascent) - 1, armed)
 				if meta != published:
 					sidecar = out.with_name("ride-route.txt")
@@ -106,6 +107,8 @@ def mirror(log, pose, out):
 					temp.replace(sidecar)
 					published = meta
 				tmp = out.with_suffix(".tmp")
+				if moving and total:
+					values.append(total[1])
 				tmp.write_text(" ".join(map(str, values)) + chr(10), encoding="ascii")
 				tmp.replace(out)
 			except OSError:

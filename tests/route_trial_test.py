@@ -450,7 +450,7 @@ class RouteTrial(unittest.TestCase):
 		self.assertEqual(len(route["path"]), 13)
 		self.assertFalse(route["loop"]["closed"])
 
-	def test_route_from_capture_log_closes_small_loop_gap(self):
+	def test_route_from_capture_log_closes_recorded_return(self):
 		rows = []
 		for i in range(25):
 			angle = (math.tau * i) / 24
@@ -460,7 +460,7 @@ class RouteTrial(unittest.TestCase):
 			rows.append(f"CCPose {i/10:.1f} {x:.4f} {y:.4f} 0 {fx:.5f} {fy:.5f} 0")
 		route = trial.route_from_capture_log("\n".join(rows))
 		self.assertTrue(route["loop"]["closed"])
-		self.assertAlmostEqual(math.dist(route["path"][0][:2], route["path"][-1][:2]), 0.0, places=6)
+		self.assertLess(math.dist(route["path"][0],route["path"][-1]),1e-6)
 
 	def test_ui_route_commands_save_and_load(self):
 		with tempfile.TemporaryDirectory() as folder:
@@ -497,7 +497,7 @@ class RouteTrial(unittest.TestCase):
 
 			(root / "ui-request.txt").write_text("lap_mode on\n", encoding="ascii")
 			trial.process_ui_request(root, loaded_path, loaded_points)
-			self.assertEqual((root / "ui-lap-mode.txt").read_text(encoding="ascii").strip(), "on")
+			self.assertEqual((root / "ui-lap-mode.txt").read_text().strip(), "off")
 			capture_file.unlink(missing_ok=True)
 			route_file.unlink(missing_ok=True)
 

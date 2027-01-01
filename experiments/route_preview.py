@@ -46,7 +46,7 @@ def folders(current):
 	return ([current.parent] if current else []) + [Path("exports"), Path("local-data")]
 
 
-def process(directory, current, points, load, library, save_route, *, riding=False):
+def process(directory, current, points, load, library, save_route, *, riding=False, lap_choice=None, set_laps=None):
 	request = directory / "selector-request.txt"
 	try:
 		stamp = request.stat().st_mtime
@@ -69,14 +69,20 @@ def process(directory, current, points, load, library, save_route, *, riding=Fal
 			raise ValueError("End the route trial before browsing")
 		if action == "browse":
 			mode = "ride" if current else "capture"
-			rows = [preview_row(file, path, mode) for file, path in library(current)]
+			rows = []
+			for file, path in library(current):
+				row = preview_row(file, path, mode)
+				choice = lap_choice(path) if current and lap_choice else None
+				if choice is not None:
+					row += "\tlaps=" + ("on" if choice else "off")
+				rows.append(row)
 			respond(directory, "\n".join([f"{token} {mode} {len(rows)}", *rows]))
 		elif action == "save" and len(parts) == 3:
 			if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,79}", parts[2]):
 				raise ValueError("Invalid route name")
 			result = save_route(directory, current, parts[2])
 			respond(directory, f"{token} saved {result}")
-		elif action == "select" and len(parts) == 4:
+		elif action in ("select", "once", "repeat") and len(parts) == 4:
 			mode = "ride" if current else "capture"
 			key, name = parts[2:]
 			if not re.fullmatch(r"[a-zA-Z0-9_. -]+\.json", name):
@@ -87,7 +93,13 @@ def process(directory, current, points, load, library, save_route, *, riding=Fal
 					loaded = load(file)
 					if fingerprint(file, mode) != key:
 						break
-					respond(directory, f"{token} ok {name}")
+					suffix = ""
+					if action != "select":
+						if not current or not set_laps or not lap_choice or lap_choice(loaded) is None:
+							raise ValueError("Select a verified loop in full ride mode")
+						enabled = set_laps(loaded, action == "repeat")
+						suffix = " / Infinite laps " + ("ON" if enabled else "OFF")
+					respond(directory, f"{token} ok {name}{suffix}")
 					if current:
 						print("UI route loaded:", file, flush=True)
 						return file, loaded

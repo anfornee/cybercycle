@@ -1,5 +1,7 @@
 """Route-session metrics. Use elapsed seconds, watts and game metres."""
 from collections import deque
+import bisect
+import math
 
 
 RIDER_KG = 90.7
@@ -9,7 +11,10 @@ FTP_W = None
 class RideStats:
 	def __init__(self, points):
 		self.ascent = [0.0]
+		self.axis = [0.0]
+		self.repeat = bool(points and points[0] == points[-1])
 		for a, b in zip(points, points[1:]):
+			self.axis.append(self.axis[-1]+math.dist(a[:2],b[:2]))
 			self.ascent.append(self.ascent[-1] + max(0, b[2] - a[2]))
 		self.reset()
 
@@ -61,7 +66,11 @@ class RideStats:
 		np = (self.fourth / self.windows) ** .25 if self.windows else None
 		stress = self.coverage / 36 * (np / FTP_W) ** 2 if FTP_W and np is not None else None
 		def feet(distance):
-			return self.ascent[min(len(self.ascent)-1, max(0, round(distance)))] * 3.28084
+			laps = 0
+			if self.repeat and self.axis[-1]:
+				laps, distance = divmod(distance,self.axis[-1])
+			i = min(len(self.axis)-1,bisect.bisect_left(self.axis,distance))
+			return (laps*self.ascent[-1]+self.ascent[i])*3.28084
 		def number(value, digits=0):
 			return f"{value:.{digits}f}" if value is not None else "--"
 		return [

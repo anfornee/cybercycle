@@ -259,3 +259,13 @@ Retain the bottom ride panel and left Route stack following the [rider check](..
 Use the parked route picker and existing name input for route conversion. Require review before sending a tokenized save request. Keep ride naming separate and share conversion with legacy save_route requests.
 
 Refresh F7 on a successful save reply and preview the matching filename without loading it. Keep manual refresh for recovery.
+
+## Recorded seam and continuous steering
+
+Supersedes the near-gap closure and exception handoff in V1. Require the rider switch, saved intent and compatible recorded geometry. Keep the local follower across the seam, arm away from the join and confirm outbound movement before credit. Retain the original single-pass finish and the existing segment fault lifecycle. Use separate cumulative and lap-relative metres. See the recorded seam replay in experiments/PHASE1.md.
+
+Keep the parked lap preference by route hash separately from effective mode. An unrelated startup route must neither inherit laps nor erase the saved choice.
+
+Use a single confirmation for F7 route replacement and lap choice. The helper owns eligibility and persisted mode. Preview, navigation and cancellation leave the parked setting alone.
+
+Show current lap beside LIVE RIDE from active helper progress. Use the existing alignment toggle for routine steering cues and fallback text. Keep manual takeover, parked instructions and load warnings visible.

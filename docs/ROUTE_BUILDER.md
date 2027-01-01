@@ -2,6 +2,9 @@
 
 ## Parked route selector
 
+In full ride mode, highlight a verified loop in F7 and press A or Enter. The confirmation displays the saved Infinite laps setting. Use Left or Right to toggle it, then A or Enter to load. B or Escape cancels the choice. Wait for the helper to confirm the route and ON or OFF. The CET panel reflects the same choice. Open courses and capture-only validation keep the standard confirmation. Update selector.lua and the Python helper together.
+
+
 Start CyberCycle Ride and choose a helper mode. With CET closed, stop the bike, leave AutoDrive off and end capture and any route trial. Double-click the right stick within 450 ms or use F7. F7 also works while standing still on foot. Bring the game into focus before opening.
 
 | Controller | Keyboard | Action |
@@ -63,7 +66,7 @@ Run python -B experiments/compare_lines.py local-data/switchbacks-01.json local-
 
 Use CyberCycle: toggle pose capture with the live HUD visible. A small Recording panel below power shows miles (two decimals) and uphill feet (whole feet) even with CET closed and no helper. CyberCycle: toggle live HUD controls visibility. A successful recorded route trial hides the panel until a new capture. Stop removes the panel. Open CET's Route library for the original totals and saved result in the same units. Both use 1609.344 m per mile and 0.3048 m per foot. Logs and route geometry retain metres. The counter starts at zero and freezes on stop. Distance sums horizontal steps from the rounded log at the recorder's usual 0.1 s cadence. Gain sums positive height differences on the helper's whole-metre grid with its five-point 1:2:3:2:1 filter and two untouched samples at each end. The trailing estimate can settle as new points arrive. There is no extra noise threshold. Identical parked positions add zero. Real XY jitter can accumulate. Missing player or mount rows are skipped. More than 0.5 s between poses or over 10 m in one step freezes the readout with a gap warning. Restart after a gap.
 
-Stop before saving. Save capture copies the entire appended captures.txt without summary fields. Save route from latest capture reads that same file, restarting at a non-increasing timestamp. Travel must reach 12 m. The helper drops the fractional tail, smooths XY further and tries to distribute endpoint error across the path within 6 m, then resamples and validates closure. The saved status gives final XY length and positive gain from JSON path, including any closure. Compare before another request replaces the status. The stopped row keeps the original capture for comparison. An older status can refer to an earlier save.
+Stop before saving. Save capture copies the entire appended captures.txt without summary fields. Save route from latest capture reads that same file, restarting at a non-increasing timestamp. Travel must reach 12 m. The helper samples by XY distance and smooths XY. It retains a recorded return to the start for seam testing. An unresolved gap stays open. The saved status gives final XY length and positive gain from JSON path, including any closure. Compare before another request replaces the status. The stopped row keeps the original capture for comparison. An older status can refer to an earlier save.
 
 ## Route library troubleshooting
 
@@ -76,3 +79,17 @@ If `local-data/6th-street.json` exists, the picker preselects it even when expor
 Open F7 with the helper running while parked after capture stops. Press Up from the first route, type a name (1-40 characters, start with a letter or digit, spaces become hyphens), then Enter twice to review and save. The picker refreshes automatically and highlights the saved route. R retries refresh. Saving creates a local JSON without loading it. Raw Save capture remains in CET.
 
 If F7 reports `Invalid selector request` after a picker update, restart the route helper while parked. CET reload only updates Lua. Check the list before retrying. A gap or tight reversal is a capture validation error. Inspect the indicated location or record a fresh segment. The picker scans the current route folder, exports and local-data without descending into archives.
+
+## Recorded seams
+
+Save and load use the same geometry checks. The V1 loader still accepts open courses. The Infinite laps switch requires a full ride, a parked selection, explicit JSON loop.closed true and a passing seam. A plain list or truncated preview has no opt-in. The helper rejects mid-ride changes and disables laps on open selection. A preview map and an old toggle acknowledgement alone cannot establish continuity.
+
+The prototype considers only recorded returns to the start within the last 13 samples. XYZ must agree within 1e-6 m with at least 32 segments. It compares heading over three samples, grade, changes in bearing, and the immediate join. Another nearby same-height leg disqualifies the seam. Recorded overshoot must agree with departure in travel order within 40 cm per sample. Exactly one passing candidate permits trimming the excess and resampling. Ordinary GPS-like hand placement can miss this strict gate. No snapping, endpoint drift distribution, reversal or gap connection is available. The prior 6 m builder could have shifted an otherwise smooth V1 line. Saved geometry cannot recover original alignment or prove the intended lane. Use the original trace or a fresh capture to resolve that question.
+
+Projection searches adjacent segments modulo the unique segment count. The duplicate endpoint contributes no extra segment. Movement up to 0.75 m back can match locally without reducing credited distance. A jump over 4 m, ambiguous match or invalid heading/height can stop steering. The middle of the course arms the next crossing at least 5 m from both ends. Arriving exactly at the endpoint holds the lap until an accepted outbound step. The follower keeps the steering and load-control session across the seam. The duplicate endpoint wraps out of look-ahead, bend, grade and braking calculations.
+
+The HUD shows current lap metres and lap length. The status suffix Total and optional ride.txt field 19 carry cumulative XY metres for workout and FIT consumers. Field 5 stays local. Route ascent repeats and altitude uses local distance. Recorder pauses and sampling gaps still split the saved ride. Lap handling never authorizes load recovery.
+
+After an infinite-lap segment stops, loop-debug.jsonl beside the pose file holds a replacement header and up to 64 recent samples including the stop. Keep this local. Compare route hash, seam index, lap, expected local metres and candidate metres (which may extend past the seam), competing projection, XY score, Z, heading, fallback and fault. Missing matches may have null fields. Compare the stop timestamp with the last successful outbound tick. A later ride can replace this file.
+
+The parked ON request is associated with the selected geometry in ui-lap-route.txt. Starting on a different route shows OFF. Selecting the matching verified course restores ON. Explicit OFF clears the preference. After an upgrade from an already overwritten OFF file, select the loop first and enable it once.

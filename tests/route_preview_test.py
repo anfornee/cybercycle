@@ -101,3 +101,30 @@ class SelectorTest(unittest.TestCase):
 	def test_no_idle_library_scan(self):
 		with patch.object(route_trial, "_route_library", side_effect=AssertionError):
 			self.assertEqual(route_trial.process_ui_request(self.directory, None, []), (None, []))
+
+	def test_lap_choice_is_parked_verified_and_remembered(self):
+		points = [[30*math.cos(i*math.tau/200), 30*math.sin(i*math.tau/200), 0] for i in range(200)]
+		points.append(points[0])
+		self.target.write_text(json.dumps(dict(version=1, path=points, loop=dict(closed=True))))
+		with patch.object(route_trial.run_trial, "loop_forever", False, create=True):
+			self.send("browse")
+			name, key = self.reply[1].split("\t")[:2]
+			self.assertTrue(self.reply[1].endswith("laps=off"))
+			self.assertNotIn("laps=",self.reply[2])
+			self.send(f"repeat {key} {name}", riding=True)
+			self.assertIn("error",self.reply[0])
+			self.assertFalse(route_trial.run_trial.loop_forever)
+			self.assertEqual(self.send(f"repeat {key} {name}")[0],self.target)
+			self.assertIn("Infinite laps ON",self.reply[0])
+			self.assertTrue(route_trial.run_trial.loop_forever)
+			self.send("browse")
+			self.assertTrue(self.reply[1].endswith("laps=on"))
+			self.send(f"once {key} {name}")
+			self.assertFalse(route_trial.run_trial.loop_forever)
+			self.assertEqual((self.directory/"ui-lap-mode.txt").read_text().strip(),"off")
+			self.send("browse", current=False)
+			self.assertNotIn("laps=",self.reply[1])
+			self.send(f"repeat {route_preview.fingerprint(self.target,'capture')} {name}", current=False)
+			self.assertIn("error",self.reply[0])
+			self.send(f"repeat {route_preview.fingerprint(self.original)} original.json")
+			self.assertIn("error",self.reply[0])

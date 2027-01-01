@@ -520,18 +520,26 @@ registerHotkey("cybercycle_alignment", "CyberCycle: toggle alignment helper", fu
 	showAlignment = not showAlignment
 end)
 
-local function hideGuide()
-	return not showAlignment and not routeTrial and not guide.stopReason
-		and not window and not recovery and not requestSent
+local function activeLap()
+	if recording and routeTrial and guide and guide.hint then
+		return tonumber(guide.hint:match("^%a+ | Lap (%d+)%s*|"))
+	end
 end
 
-local guideFlags
+local function hideGuide()
+	if showAlignment or guide.stopReason then return false end
+	if routeTrial then
+		-- Only suppress normal progress. Parked instructions and load alerts take priority.
+		return activeLap() ~= nil and not guide.hint:find("Resistance OFF", 1, true)
+	end
+	return not window and not recovery and not requestSent
+end
+
 local function displayHint(text)
-	if showAlignment then return text end
-	-- Strip only the route helper's line cue after lap progress.
-	local prefix = "^(.-Lap %d+%s*|%s*[%d.]+ / [%d.]+%s*|%s*)"
-	return (text:gsub(prefix .. "On line%s*|%s*", "%1")
-		:gsub(prefix .. "Line [%d.]+ to %u+%s*|%s*", "%1"))
+	if not showAlignment and activeLap() and text:find("Resistance OFF", 1, true) then
+		return "Resistance OFF"
+	end
+	return (text:gsub(" | Total [%d.]+$", ""))
 end
 
 local function drawGuide()
@@ -899,6 +907,15 @@ registerForEvent("onUpdate", function(dt)
 		routeListPoll = 0
 		refreshRouteList()
 	end
+	if lapCountPoll >= 0.25 then
+		lapCountPoll = 0
+		local file = io.open("ui-lap-count.txt", "r")
+		if file then
+			local value = tonumber(file:read("*l") or "")
+			file:close()
+			if value and value >= 1 then routeUi.lapCount = math.floor(value) end
+		end
+	end
 	if lapModePoll >= 0.5 then
 		lapModePoll = 0
 		local file = io.open("ui-lap-mode.txt", "r")
@@ -992,15 +1009,7 @@ registerForEvent("onUpdate", function(dt)
 	table.insert(samples, line)
 	capture.add(line)
 	if not ok or elapsed >= 35 * 60 then stopCapture() end
-	if lapCountPoll >= 0.25 then
-		lapCountPoll = 0
-		local file = io.open("ui-lap-count.txt", "r")
-		if file then
-			local value = tonumber(file:read("*l") or "")
-			file:close()
-			if value and value >= 1 then routeUi.lapCount = math.floor(value) end
-		end
-	end
+
 end)
 
 -- The route helper remains responsible for releasing inputs and load.
@@ -1110,18 +1119,21 @@ local function rideNotice()
 	end
 	if notice then return notice.title, notice.text, notice.tone end
 	if not recording or not guide then return end
+	if hideGuide() then return end
 	if routeTrial then
+		if not showAlignment and activeLap() and guide.hint:find("Resistance OFF", 1, true) then
+			return "RES OFF", "Resistance OFF", "error"
+		end
 		local text = displayHint(guide.hint or "Waiting for route helper")
 		local mode, detail = text:match("^(%a+) | (.+)$")
 		if not mode then return "ROUTE TRIAL", text, "info" end
 		-- The route and resistance panels already carry distance and load.
-		local lap, cues = detail:match("^(Lap %d+)%s*|%s*[%d.]+ / [%d.]+%s*|%s*(.+)$")
-		local title = mode:upper() .. (lap and "  /  " .. lap or "")
+		local _, cues = detail:match("^(Lap %d+)%s*|%s*[%d.]+ / [%d.]+%s*|%s*(.+)$")
+		local title = mode:upper()
 		if text:find("Resistance OFF", 1, true) then title = "RES OFF" end
 		local body = (cues or detail):gsub("Resistance OFF | ", "")
 		return title, body, title == "RES OFF" and "error" or "info"
 	end
-	if hideGuide() then return end
 	if guide.hint then return "LINE GUIDE", guide.hint, "warning" end
 	local line = guide.status .. "   |   " .. guide.label
 	if not window and not recovery and not requestSent then
@@ -1133,6 +1145,7 @@ end
 -- CyberCycleHUD reads this through CET GetMod, independently of ride telemetry.
 return {
 	rideNotice = rideNotice,
+	activeLap = activeLap,
 	showAlignment = function() return showAlignment end,
 	selectorVisible = function() return selector.active end,
 	captureStatus = function()

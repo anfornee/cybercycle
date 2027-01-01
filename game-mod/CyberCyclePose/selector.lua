@@ -32,7 +32,9 @@ end
 local function decode(row)
 	local fields = {}
 	for field in row:gmatch("[^\t]+") do fields[#fields + 1] = field end
-	local route = { name = fields[1], key = fields[2], distance = tonumber(fields[3]),
+	local laps = fields[#fields] and fields[#fields]:match("^laps=(%a+)$")
+	if laps then table.remove(fields) end
+	local route = { laps = laps, name = fields[1], key = fields[2], distance = tonumber(fields[3]),
 		gain = tonumber(fields[4]), samples = {}, peak = 1 }
 	if not route.distance or route.distance <= 0 or not route.gain or #fields < 6 then return end
 	for i = 5, #fields do
@@ -85,6 +87,10 @@ local function readReply()
 		request("browse")
 		return
 	elseif kind == "ok" then
+		local selected, mode = detail:match("^(.-) / Infinite laps (%u+)$")
+		if selected and browser.rows[browser.index] and browser.rows[browser.index].name == selected then
+			browser.rows[browser.index].laps = mode:lower()
+		end
 		browser.message = (browser.mode == "ride" and "Loaded  /  " or "Validated in capture only  /  ") .. detail
 	else
 		browser.message = detail or "Route helper error"
@@ -211,7 +217,7 @@ end
 local function open()
 	browser.savedName = nil
 	browser.rows, browser.index, browser.dirty = {}, 1, true
-	browser.active, browser.confirm = true, false
+	browser.active, browser.confirm, browser.laps = true, false, nil
 	browser.tap = 0
 	browser.mode, browser.token = nil, nil
 	request("browse")
@@ -250,12 +256,30 @@ local function editRoute(view, command)
 	browser.dirty = true
 end
 
+local function lapPrompt(row)
+	browser.message = title(row.name,28) .. "    /    Infinite laps: " .. browser.laps:upper() .. "    /    LEFT / RIGHT   CHANGE     A / ENTER   LOAD     B   BACK"
+end
+
 local function handle(view, command)
 	if browser.index == 0 then
 		if command ~= "" then editRoute(view, command) end
 		return
 	end
 	local row = browser.rows[browser.index]
+	if browser.confirm and browser.laps then
+		if command == "left" or command == "right" then
+			browser.laps = browser.laps == "on" and "off" or "on"
+			lapPrompt(row)
+		elseif command == "accept" then
+			local action = browser.laps == "on" and "repeat " or "once "
+			browser.confirm, browser.laps = false, nil
+			request(action .. row.key .. " " .. row.name)
+		elseif command == "back" then
+			browser.confirm, browser.laps = false, nil
+			browser.message = "Selection cancelled"
+		end
+		return
+	end
 	if command == "back" then
 		view:Close()
 		browser.active = false
@@ -277,6 +301,11 @@ local function handle(view, command)
 			request("select " .. row.key .. " " .. row.name)
 		else
 			browser.confirm = true
+			if browser.mode == "ride" and row.laps then
+				browser.laps = row.laps
+				lapPrompt(row)
+				return
+			end
 			local verb = browser.mode == "ride" and "Replace the parked route with " or "Validate for capture only: "
 			browser.message = verb .. title(row.name,39) .. "?    A / ENTER   CONFIRM     B   BACK"
 		end
@@ -580,7 +609,7 @@ local function tick(dt, parked, notify)
 	if not browser.saving and browser.dirty then render(view) end
 	if not browser.saving and view:Topmost() then
 		local held = system:HeldDirection()
-		if command ~= "" or held == "" then
+		if browser.laps or command ~= "" or held == "" then
 			browser.repeatDelay = 0.38
 		else
 			browser.repeatDelay = (browser.repeatDelay or 0.38) - dt

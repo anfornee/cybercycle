@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 import argparse
 import json
+import bisect
+import hashlib
+from collections import deque
 import math
 import re
 import shutil
@@ -85,7 +88,6 @@ SPEED_CTRL_THROTTLE_BASE = 0.15
 SPEED_CTRL_THROTTLE_KP = 0.12
 CORNER_BRAKE_GAIN = 0.20
 CORNER_BRAKE_MAX = 0.35
-LOOP_CLOSE_METERS = 6.0
 
 DIRCON_BIKE_UUID = bytes.fromhex("00002ad200001000800000805f9b34fb")
 
@@ -342,7 +344,10 @@ def _validate_route(data):
 		if i and not (0.75 <= math.dist(point[:2], points[i-1][:2]) <= 1.01
 				and abs(point[2] - points[i-1][2]) < 0.6):
 			raise ValueError(f"Gap or tight reversal near {i}")
-	return points
+	course = Course(points)
+	loop = data.get("loop")
+	course.closed = isinstance(loop, dict) and loop.get("closed") is True
+	return course
 
 
 def _capture_points(log_text):
@@ -454,8 +459,67 @@ def route_totals(path):
 	return distance, gain
 
 
+class Course(list):
+	"""Carry the file's opt-in through the existing list API. Slicing drops it."""
+	closed = False
+
+
+def seam_score(path):
+	"""Compare recorded approach and departure. Never bridge a missing segment."""
+	if len(path) < 33 or math.dist(path[0], path[-1]) > 1e-6:
+		return math.inf
+
+	def bearing(a, b):
+		return math.atan2(b[1]-a[1], b[0]-a[0])
+
+	def turn(a, b):
+		return abs(math.remainder(a-b, math.tau))
+
+	a, b, c, d, e = path[-7], path[-4], path[0], path[3], path[6]
+	before, entry, exit_yaw, after = map(bearing, (a,b,c,d), (b,c,d,e))
+	heading = turn(entry, exit_yaw)
+	curvature = turn(entry-before, after-exit_yaw)
+	grade = abs((c[2]-b[2])/max(.01,math.dist(b[:2],c[:2])) -
+		(d[2]-c[2])/max(.01,math.dist(c[:2],d[:2])))
+	join = turn(bearing(path[-2], c), bearing(c, path[1]))
+	if heading > .45 or curvature > .35 or grade > .08 or join > .35:
+		return math.inf
+	for point in path[5:-5]:
+		if math.dist(point[:2], c[:2]) < 3 and abs(point[2]-c[2]) <= 1.5:
+			return math.inf
+	return heading + curvature + grade + math.dist(path[0], path[-1])
+
+
+def eligible(points):
+	return getattr(points, "closed", False) and math.isfinite(seam_score(points))
+
+
+def captured_loop(path):
+	# Trim only a recorded overlap ending at the original start.
+	candidates = []
+	for end in range(max(32, len(path)-13), len(path)):
+		if math.dist(path[end], path[0]) > 1e-6:
+			continue
+		score = seam_score(path[:end+1])
+		for j, point in enumerate(path[end+1:], 1):
+			offset = math.dist(point, path[j])
+			if offset > .4:
+				score = math.inf
+				break
+			score += offset
+		if score <= .65 + .15*(len(path)-1-end):
+			candidates.append(end)
+	if len(candidates) != 1:
+		return None
+	return _resample_path(path[:candidates[0]+1], spacing=1.0)
+
+
 def route_from_capture_log(log_text):
-	path = _distance_path(_capture_points(log_text))
+	poses = _capture_points(log_text)
+	path = _distance_path(poses)
+	last = [poses[-1][axis] for axis in ("x","y","z")]
+	if math.dist(last, path[0]) <= 1e-6 and math.dist(path[-1][:2], last[:2]) > 1e-6:
+		path.append(last)
 	for _ in range(100):
 		updated = path[:]
 		for i in range(2, len(path) - 2):
@@ -466,27 +530,13 @@ def route_from_capture_log(log_text):
 			scale = 0.10 / max(0.10, math.hypot(dx, dy))
 			updated[i] = [x + dx * scale, y + dy * scale, z]
 		path = updated
-	gap = math.dist(path[0][:2], path[-1][:2])
-	closed = False
-	if gap <= LOOP_CLOSE_METERS:
-		dx = path[0][0] - path[-1][0]
-		dy = path[0][1] - path[-1][1]
-		dz = path[0][2] - path[-1][2]
-		candidate = [point[:] for point in path]
-		for i in range(1, len(path)):
-			fraction = i / (len(path) - 1)
-			candidate[i][0] += dx * fraction
-			candidate[i][1] += dy * fraction
-			candidate[i][2] += dz * fraction
-		candidate[-1] = candidate[0][:]
-		candidate = _resample_path(candidate)
-		if all(0.75 <= math.dist(candidate[i][:2], candidate[i-1][:2]) <= 1.01
-				and abs(candidate[i][2] - candidate[i-1][2]) < 0.6
-				for i in range(1, len(candidate))):
-			path = candidate
-			closed = True
+	gap = math.dist(path[0][:2],path[-1][:2])
+	candidate = captured_loop(path)
+	closed = candidate is not None and math.isfinite(seam_score(candidate))
+	if closed:
+		path = candidate
 	# Smoothing can stretch an open segment beyond the loader's spacing limit.
-	if not closed and any(math.dist(a[:2], b[:2]) > 1.01 for a, b in zip(path, path[1:])):
+	if not closed and any(not .75 <= math.dist(a[:2], b[:2]) <= 1.01 for a, b in zip(path, path[1:])):
 		path = _resample_path(path, spacing=1.0)
 	data = {"version": 1, "path": path,
 		"loop": {"closed": closed, "gap_m": round(gap, 3)}}
@@ -575,10 +625,47 @@ def save_latest_route(directory, route_path, name):
 	return f"Saved route {dest.name} ({kind}) {distance / 1609.344:.2f} mi +{gain / 0.3048:.0f} ft gain"
 
 
+def route_id(points):
+	return hashlib.sha256(str(points).encode()).hexdigest()[:12]
+
+
+def saved_lap_choice(directory, points):
+	"""None hides the choice for routes that fail the steering gates."""
+	if not eligible(points):
+		return None
+	try:
+		return (directory / "ui-lap-route.txt").read_text(encoding="ascii").strip() == route_id(points)
+	except FileNotFoundError:
+		return False
+
+
+def sync_lap_mode(directory, points, request=None):
+	"""Remember the parked choice for this geometry across launcher defaults."""
+	preference = directory / "ui-lap-route.txt"
+	mode_file = directory / "ui-lap-mode.txt"
+	if request is None:
+		enabled = bool(saved_lap_choice(directory, points))
+		if not preference.exists() and mode_file.exists() and eligible(points):
+			# Migrate a legacy ON only when the current route qualifies.
+			enabled = mode_file.read_text(encoding="ascii").strip().lower() == "on"
+			if enabled:
+				preference.write_text(route_id(points) + "\n", encoding="ascii")
+	else:
+		wanted = route_id(points) if request else ""
+		preference.write_text(wanted + "\n", encoding="ascii")
+		enabled = bool(wanted and eligible(points))
+	mode_file.write_text("on\n" if enabled else "off\n", encoding="ascii")
+	run_trial.loop_forever = enabled
+	return enabled
+
+
 def process_ui_request(directory, route_path, points, *, riding=False, capture_only=False):
 	request = directory / "ui-request.txt"
 	if not request.exists():
-		return route_preview.process(directory, route_path, points, load_route, _route_library, save_latest_route, riding=riding)
+		return route_preview.process(directory, route_path, points, load_route, _route_library,
+			save_latest_route, riding=riding,
+			lap_choice=None if capture_only else lambda course: saved_lap_choice(directory, course),
+			set_laps=lambda course, enabled: sync_lap_mode(directory, course, enabled))
 	try:
 		row = request.read_text(encoding="ascii", errors="replace").strip()
 	except OSError as error:
@@ -595,10 +682,14 @@ def process_ui_request(directory, route_path, points, *, riding=False, capture_o
 	try:
 		if command == "lap_mode":
 			mode = payload.strip().lower()
+			if riding:
+				raise ValueError("Change laps while parked")
 			if mode not in ("on", "off"):
 				raise ValueError("lap_mode must be on or off")
-			run_trial.loop_forever = mode == "on"
-			(directory / "ui-lap-mode.txt").write_text(mode + "\n", encoding="ascii")
+			if mode == "on" and (capture_only or not eligible(points)):
+				sync_lap_mode(directory, points, False)
+				raise ValueError("Select a verified loop while parked")
+			sync_lap_mode(directory, points, mode == "on")
 			_write_ui_status(directory, "ok", f"Infinite laps {mode}")
 			return route_path, points
 		if command == "refresh":
@@ -657,6 +748,34 @@ class Follower:
 		self.current_stick = 0
 		self.telemetry = None
 		self.loop_mode = False
+		self.expected = 0.0
+		self.samples = deque(maxlen=64)
+		self.match = self.rival = None
+		self.armed = False
+		self.lap = 1
+		self.total = 0.0
+		self.s = [0.0]
+		for a, b in zip(points, points[1:]):
+			self.s.append(self.s[-1] + math.dist(a[:2], b[:2]))
+
+	def metres(self, index):
+		i = min(int(index), len(self.s)-2)
+		return self.s[i] + (index-i)*(self.s[i+1]-self.s[i])
+
+	def record(self, t, fault):
+		if not self.loop_mode:
+			return
+		i, score, xy, z, heading, actual = self.match or (None,)*6
+		self.samples.append(dict(t=t, lap=self.lap, s_lap=self.metres(self.progress),
+			s_total=self.total, mode="local", cand_idx=i, cand_score=score, d_xy=xy,
+			d_z=z, d_heading_deg=heading, fallback_used=False, fault_code=fault,
+			expected=self.expected, actual=actual, competing=self.rival))
+
+
+	def sample(self, metres):
+		s = metres % self.s[-1]
+		i = bisect.bisect_right(self.s, s)-1
+		return at(self.points, i + (s-self.s[i])/(self.s[i+1]-self.s[i]))
 
 	def rejoin(self, pose, *, allow_ambiguous=False, relaxed=False):
 		if self.started:
@@ -672,6 +791,11 @@ class Follower:
 
 	def bend(self, progress):
 		"""Signed heading change across six metres of the sampled route."""
+		if self.loop_mode:
+			s = self.metres(progress)
+			a, b, c = self.sample(s-3), self.sample(s), self.sample(s+3)
+			return math.remainder(math.atan2(c[1]-b[1], c[0]-b[0]) -
+				math.atan2(b[1]-a[1], b[0]-a[0]), math.tau)
 		i0 = max(0, min(len(self.points) - 2, int(progress)))
 		i1 = max(0, i0 - 3)
 		i2 = min(len(self.points) - 1, i0 + 3)
@@ -684,6 +808,8 @@ class Follower:
 			raise StopTrial("Speed outside trial range")
 		fx, fy = math.cos(pose.yaw), math.sin(pose.yaw)
 		best = None
+		self.expected = self.metres(self.progress)
+		self.match = self.rival = None
 		base = int(self.progress)
 		# A local search prevents shortcuts to another leg at a crossing.
 		limit = base + 6 if self.started or self.progress else 60
@@ -691,7 +817,14 @@ class Follower:
 			limit = len(self.points) - 1
 			match = None
 			nearest = None
-		for i in range(0 if search_route else max(0, base - 2), min(limit, len(self.points) - 1)):
+		n = len(self.points)-1
+		indices = range(0 if search_route else max(0, base-2), min(limit,n))
+		if self.loop_mode and not search_route:
+			# The duplicate endpoint is never a segment. Keep raw indices signed
+			# until the forward/backward metre gates have checked this match.
+			indices = range(base-2, base+7)
+		for raw in indices:
+			i = raw % n
 			x, y, z = self.points[i]
 			bx, by, bz = self.points[i + 1]
 			ux, uy = bx - x, by - y
@@ -705,6 +838,11 @@ class Follower:
 			cx, cy = x + fraction * ux, y + fraction * uy
 			height = abs(pose.z - z - fraction * (bz - z))
 			if height > 1.5:
+				if self.loop_mode and not search_route:
+					rejected = math.hypot(dx-fraction*ux,dy-fraction*uy)
+					if self.rival is None or rejected < self.rival[1]:
+						self.rival = (i, rejected, rejected, height,
+							math.degrees(math.acos(clamp(dot,-1,1))), self.metres(i+fraction))
 				continue
 			error = math.hypot(dx - fraction * ux, dy - fraction * uy)
 			if search_route:
@@ -716,11 +854,20 @@ class Follower:
 					continue
 				if match is None:
 					match = i + fraction
-				elif i + fraction - match > 4:
+				elif i + fraction - match > 4 and not (self.loop_mode and n-i-fraction+match <= 4):
 					if not allow_ambiguous:
 						raise StopTrial("Ambiguous rejoin, move away from crossing")
+			if self.loop_mode:
+				actual = self.metres(i+fraction) + (raw//n)*self.s[-1]
+				row = (i, error, error, height, math.degrees(math.acos(clamp(dot,-1,1))), actual)
+				if best is None or error < best[0]:
+					if self.match:
+						self.rival = self.match
+					self.match = row
+				elif self.rival is None or error < self.rival[1]:
+					self.rival = row
 			if best is None or error < best[0]:
-				best = error, i + fraction, (dy * ux - dx * uy) / length, dot, tx, ty, cx, cy
+				best = error, raw + fraction, (dy * ux - dx * uy) / length, dot, tx, ty, cx, cy
 		if search_route and best is None:
 			if nearest is None:
 				raise StopTrial("No route within 12 m at this height")
@@ -741,7 +888,7 @@ class Follower:
 		# Keep the steering target tight and bound the time spent outside normal limits.
 		margin = clamp((pose.speed - 8) / 6, 0.0, 1.0) if self.started else 0.0
 		final_window = (self.loop_mode and self.started and
-			best is not None and best[1] >= len(self.points) - 24)
+			best is not None and self.s[-1]-self.metres(best[1] % n) <= 24)
 		max_error = 2.4 if final_window else (2 + margin)
 		if best is None or best[0] > max_error:
 			raise StopTrial("Lost reference line")
@@ -767,7 +914,20 @@ class Follower:
 				raise StopTrial("Recheck parked alignment")
 		elif not self.started and (error > 1.5 or alignment < 0.99):
 			raise StopTrial("Start nearer the first point and face along the route")
-		if self.started and (progress < self.progress - 0.75 or progress > self.progress + 4):
+		if self.loop_mode and not search_route:
+			if (self.rival and self.rival[3] <= 1.5 and
+					abs(self.rival[5]-self.match[5]) > 3 and self.rival[1] <= error+.15):
+				raise StopTrial("Ambiguous local projection")
+			delta = self.metres(progress % n) + (progress // n)*self.s[-1] - self.metres(self.progress)
+			if not -.75 <= delta <= 4:
+				raise StopTrial("Route progress discontinuity")
+			if progress == n:
+				# Arrival alone earns no lap until an outbound projection succeeds.
+				progress = math.nextafter(float(n), 0.)
+				best = error, progress, *best[2:]
+			if progress > n and not self.armed:
+				raise StopTrial("Unarmed seam")
+		elif self.started and (progress < self.progress - 0.75 or progress > self.progress + 4):
 			raise StopTrial("Route progress discontinuity")
 		return best
 
@@ -775,7 +935,7 @@ class Follower:
 		if pose.speed < 0.5:
 			raise StopTrial("Speed outside trial range")
 		error, progress, side, alignment, route_tx, route_ty, _, _ = self.project(pose)
-		final_window = self.loop_mode and progress >= len(self.points) - 24
+		final_window = self.loop_mode and self.s[-1]-self.metres(progress % (len(self.points)-1)) <= 24
 		error_limit = 2.35 if final_window else 2
 		side_limit = HARD_SIDE + (0.35 if final_window else 0.0)
 		align_limit = math.cos(math.radians(40)) if final_window else 0.94
@@ -789,9 +949,13 @@ class Follower:
 			self.recovery_since = None
 		fx, fy = math.cos(pose.yaw), math.sin(pose.yaw)
 		self.started = True
-		self.progress = max(self.progress, progress)
+		n = len(self.points)-1
+		crossed = self.loop_mode and progress >= n
+		self.progress = progress % n if crossed else max(self.progress, progress)
+		if self.loop_mode and 5 <= self.metres(self.progress) <= self.s[-1]-5:
+			self.armed = True
 		left = len(self.points) - 1 - self.progress
-		if left <= 3:
+		if not self.loop_mode and left <= 3:
 			raise StopTrial("End of steering section")
 		dt = 0.1 if self.last_time is None else max(0.05, min(0.25, now - self.last_time))
 
@@ -814,7 +978,10 @@ class Follower:
 		curvature = min(1.0, abs(self.bend(self.progress)) / math.radians(35))
 		lookahead_distance = preview_floor + (lookahead_distance - preview_floor) * (1.0 - curvature)
 		lookahead = min(left, lookahead_distance)
-		x, y, _ = at(self.points, self.progress + lookahead)
+		if self.loop_mode:
+			x, y, _ = self.sample(self.metres(self.progress) + lookahead_distance)
+		else:
+			x, y, _ = at(self.points, self.progress + lookahead)
 		dx, dy = x - pose.x, y - pose.y
 		if fx * dx + fy * dy <= 0:
 			raise StopTrial("Target behind bike")
@@ -857,11 +1024,17 @@ class Follower:
 
 		e0 = at(self.points, self.progress)
 		e8 = at(self.points, min(len(self.points) - 1, self.progress + 8))
-		horizontal = max(1e-5, math.hypot(e8[0] - e0[0], e8[1] - e0[1]))
+		if self.loop_mode:
+			e8 = self.sample(self.metres(self.progress)+8)
+			if crossed:
+				self.lap += 1
+				self.armed = False
+		self.total = max(self.total, (self.lap-1)*self.s[-1] + self.metres(self.progress))
+		horizontal = 8 if self.loop_mode else max(1e-5, math.hypot(e8[0] - e0[0], e8[1] - e0[1]))
 		grade = ((e8[2] - e0[2]) / horizontal) * 100
 		ground_speed = max(0.0, (fx * route_tx + fy * route_ty) * pose.speed)
 		self.telemetry = TelemetryState(
-			route_distance=self.progress,
+			route_distance=self.total,
 			current_elevation=e0[2],
 			smoothed_grade_percent=grade,
 			ground_speed_mps=ground_speed,
@@ -920,42 +1093,60 @@ class SpeedController:
 		return throttle, brake, target
 
 
-def route_curvature(points, i):
+def segment_length(points, i, metric):
+	return math.dist(points[i][:2],points[i+1][:2]) if metric else 1.
+
+
+def route_curvature(points, i, metric=False):
 	"""Heading change in radians per metre over two adjacent four-metre chords."""
 	a, b, c = points[i-4], points[i], points[i+4]
 	entry = math.atan2(b[1] - a[1], b[0] - a[0])
 	exit_yaw = math.atan2(c[1] - b[1], c[0] - b[0])
-	return abs(math.remainder(exit_yaw - entry, math.tau)) / 4
+	distance = sum(segment_length(points, j, metric) for j in range(i-4,i+4))/2
+	return abs(math.remainder(exit_yaw - entry, math.tau)) / distance
 
 
-def corner_limits(points):
+def corner_limits(points, *, metric=False):
 	"""One-metre path. Leave broad bends alone and preview sharp turns in both directions."""
 	limits = [MAX_RIDE_SPEED_MPS] * len(points)
 	for i in range(4, len(points) - 4):
-		curvature = route_curvature(points, i)
+		curvature = route_curvature(points, i, metric)
 		# Smoothly lower the target between 4.5 and 5.5 degrees per metre.
 		severity = clamp(math.degrees(curvature) - 4.5, 0.0, 1.0)
 		limits[i] -= severity * (MAX_RIDE_SPEED_MPS - 17 * 0.44704)
 	# vÂ² = exit_speedÂ² + 2 * deceleration * distance. Allow 1.35 m/sÂ².
 	for i in range(len(limits) - 2, -1, -1):
-		limits[i] = min(limits[i], math.sqrt(limits[i+1] ** 2 + 2 * 1.35))
+		limits[i] = min(limits[i], math.sqrt(limits[i+1] ** 2 + 2 * 1.35 * segment_length(points, i, metric)))
 	for i in range(1, len(limits)):
-		limits[i] = min(limits[i], math.sqrt(limits[i-1] ** 2 + 2 * 1.5))
+		limits[i] = min(limits[i], math.sqrt(limits[i-1] ** 2 + 2 * 1.5 * segment_length(points, i-1, metric)))
 	return limits
 
 
-def pace_plan(points, cruise):
+def pace_plan(points, cruise, *, metric=False):
 	"""Offline only. Limit yaw demand and anticipate bends without changing the path."""
 	plan = [cruise] * len(points)
 	for i in range(4, len(points) - 4):
-		bend = route_curvature(points, i)
+		bend = route_curvature(points, i, metric)
 		if bend > 0:
 			plan[i] = min(cruise, math.radians(14) / bend)
 	for i in range(len(plan) - 2, -1, -1):
-		plan[i] = min(plan[i], math.sqrt(plan[i+1] ** 2 + 4))
+		plan[i] = min(plan[i], math.sqrt(plan[i+1] ** 2 + 4 * segment_length(points, i, metric)))
 	for i in range(1, len(plan)):
-		plan[i] = min(plan[i], math.sqrt(plan[i-1] ** 2 + 3))
+		plan[i] = min(plan[i], math.sqrt(plan[i-1] ** 2 + 3 * segment_length(points, i-1, metric)))
 	return plan
+
+
+def speed_profiles(points, loop_forever):
+	"""Use the middle lap for braking and acceleration through both ends."""
+	if loop_forever:
+		n = len(points)-1
+		extended = points[:-1]*3
+		plan = pace_plan(extended, 8, metric=True)[n:2*n+1]
+		limits = corner_limits(extended, metric=True)[n:2*n+1]
+	else:
+		plan = pace_plan(points, 8)
+		limits = corner_limits(points)
+	return plan, limits
 
 
 def simulate(points, speed, offset, gain=0.38, ease=False):
@@ -1015,6 +1206,8 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 		loop_forever=False, on_lap=None):
 	"""One explicitly armed segment, with fresh control state on resume."""
 	follower = Follower(points)
+	is_closed_loop = eligible(points)
+	loop_forever = loop_forever and is_closed_loop
 	follower.loop_mode = loop_forever
 	started = time.time_ns()
 	previous = steering_pulse.stamp(path)
@@ -1028,12 +1221,11 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 	neutralized = False
 	trace = []
 	laps = 1
-	pending_loop_rejoin = False
-	if on_lap:
+	samples = follower.samples
+	if on_lap and checkpoint is None:
 		on_lap(laps)
 	next_display = 0
-	plan = pace_plan(follower.points, 8)
-	limits = corner_limits(follower.points)
+	plan, limits = speed_profiles(points, loop_forever)
 	speed_ctrl = SpeedController()
 	next_qz_log = 0.0
 	watts = None
@@ -1080,11 +1272,14 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 			and time.monotonic() < deadline)
 
 	print("Live steering waiting for route toggle" if live else "Shadow mode: no keys", flush=True)
-	is_closed_loop = math.dist(points[0][:2], points[-1][:2]) < 0.25
 	try:
 		while time.monotonic() < deadline:
 			if on_tick:
-				on_tick(past is not None)
+				request = on_tick(past is not None)
+				if past is None and isinstance(request, bool) and (request and is_closed_loop) != loop_forever:
+					loop_forever = request and is_closed_loop
+					follower.loop_mode = loop_forever
+					plan, limits = speed_profiles(points, loop_forever)
 			now = time.monotonic()
 			if past is not None and not available():
 				raise StopTrial("Override, focus loss or telemetry timeout")
@@ -1128,17 +1323,34 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 			sample_time = t
 			if past is not None and resuming != last_message.startswith("resume "):
 				raise StopTrial("Session changed")
+			if past is None and not resuming and checkpoint is not None and on_lap:
+				on_lap(1)
 			if past is None and not resuming and getattr(run_trial, "rejoin", False):
-				follower.rejoin(pose, allow_ambiguous=loop_forever and is_closed_loop)
-				print(f"Parked rejoin at {follower.progress:.1f} m", flush=True)
+				follower.rejoin(pose, allow_ambiguous=False)
+				print(f"Parked rejoin at {follower.metres(follower.progress):.1f} m", flush=True)
 			if past is None and resuming:
 				if checkpoint is None:
 					raise StopTrial("No saved position")
-				follower.progress = checkpoint
+				lap_offset, local = divmod(checkpoint, follower.s[-1])
+				# A rounded endpoint is still inbound unless the outbound leg was seen.
+				if lap_offset and local == 0 and loop_forever:
+					lap_offset -= 1
+					local = math.nextafter(follower.s[-1], 0.)
+				if lap_offset and not loop_forever:
+					raise StopTrial("Loop resume requires laps")
+				follower.lap = int(lap_offset)+1
+				follower.total = checkpoint
+				i = min(len(points)-2, bisect.bisect_right(follower.s,local)-1)
+				follower.progress = i + (local-follower.s[i])/(follower.s[i+1]-follower.s[i])
+				follower.progress = min(follower.progress, math.nextafter(float(len(points)-1), 0.))
+				follower.armed = loop_forever and local >= 5
+				laps = follower.lap
+				if on_lap:
+					on_lap(follower.lap)
 			if resuming and not follower.started:
 				# Validate even at rest, before sending a launch trigger.
 				_, along, _, _, _, _, _, _ = follower.project(pose)
-				if not checkpoint - 0.75 <= along <= checkpoint + 4:
+				if not loop_forever and not follower.progress - 0.75 <= along <= follower.progress + 4:
 					raise StopTrial("Outside paused segment")
 			control_speed = pose.speed
 			if past is not None and past_pose is not None and t - past >= 0.05:
@@ -1180,45 +1392,19 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 			if control_speed < 0.5:
 				raise StopTrial("Need manual throttle")
 			control_pose = Pose(pose.x, pose.y, pose.z, pose.yaw, control_speed)
-			if pending_loop_rejoin:
-				follower.rejoin(control_pose, allow_ambiguous=True, relaxed=True)
-				pending_loop_rejoin = False
-			try:
-				side, steer = follower.step(control_pose, now)
-			except StopTrial as stop:
-				reason = str(stop)
-				if loop_forever and reason in ("End of steering section", "Lost reference line", "Route progress discontinuity") and follower.progress >= len(points) - 12:
-					anchor = 0.0
-					try:
-						anchor = follower.project(control_pose, search_route=True,
-							allow_ambiguous=True, relaxed_rejoin=True)[1]
-					except StopTrial:
-						anchor = 0.0
-					if anchor >= len(points) - 12:
-						anchor = 0.0
-					follower.progress = anchor
-					follower.started = False
-					follower.rejoined = True
-					follower.recovery_since = None
-					follower.last_side = None
-					follower.prev_effective_error = 0
-					follower.current_stick = 0
-					follower.last_time = now
-					pending_loop_rejoin = True
-					laps += 1
-					print(f"Loop lap {laps} handoff ({reason})", flush=True)
-					if on_lap:
-						on_lap(laps)
-					show(t, f"Lap {laps} started")
-					continue
-				raise
+			side, steer = follower.step(control_pose, now)
+			if follower.lap != laps:
+				laps = follower.lap
+				if on_lap:
+					on_lap(laps)
+			follower.record(t, None)
 			tspeed = follower.telemetry.ground_speed_mps if follower.telemetry else control_speed
 			target_speed_mps = 0.0
 			throttle = 0.0
 			brake = 0.0
 			if live:
 				throttle, brake, target_speed_mps = live_drive(now, tspeed)
-			trace.append((t, follower.progress, side, tspeed, steer, target_speed_mps, watts, grade, QZBridge.target_level(grade)))
+			trace.append((t, follower.total, side, tspeed, steer, target_speed_mps, watts, grade, QZBridge.target_level(grade)))
 			if now >= next_display:
 				target = plan[int(follower.progress)]
 				label = "Ease off" if pose.speed > target + 0.75 else "Manual pace"
@@ -1234,7 +1420,7 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 				turn = ""
 				if live and abs(steer) > STICK_DEADBAND:
 					turn = f"   |   Steer {'LEFT' if steer < 0 else 'RIGHT'} {abs(steer):.2f}"
-				show(t, f"Lap {laps}   |   {follower.progress:.0f} / {len(follower.points) - 1}   |   {line}   |   {label}{turn}")
+				show(t, f"Lap {laps}   |   {follower.metres(follower.progress):.2f} / {follower.s[-1]:.2f}   |   {line}   |   {label}{turn} | Total {follower.total:.3f}")
 				next_display = now + 0.15
 			if live:
 				try:
@@ -1246,6 +1432,14 @@ def follow(points, path, focused, held, send_key, live, display=None, qz=None,
 						send_key(GAMEPAD_X_SIGN * steer)
 		raise StopTrial("Trial expired")
 	except StopTrial as stop:
+		if loop_forever:
+			follower.record(sample_time, str(stop))
+			header = dict(route_id=route_id(points),
+				closed_flag=is_closed_loop, seam_idx=len(points)-1, gap_xy_m=math.dist(points[0][:2], points[-1][:2]))
+			try:
+				path.with_name("loop-debug.jsonl").write_text("\n".join(map(json.dumps, [header,*samples])), encoding="ascii")
+			except OSError:
+				pass
 		print(stop, flush=True)
 		if sample_time is not None:
 			show(sample_time, "OFF | " + str(stop))
@@ -1258,12 +1452,7 @@ def run_trial(points, pid, directory, live, route_path=None):
 	persistent = live and bool(getattr(run_trial, "qz_url", None))
 	focused, held, send, reset = steering_pulse.game_window(pid, connect_pad=persistent)
 	active_route = Path(route_path) if route_path else None
-	mode_file = directory / "ui-lap-mode.txt"
-	if mode_file.exists():
-		try:
-			run_trial.loop_forever = mode_file.read_text(encoding="ascii").strip().lower() == "on"
-		except OSError:
-			pass
+	sync_lap_mode(directory, points)
 	def display(t, label):
 		mode = "Steering" if live else "Preview"
 		(directory / "route-status.txt").write_text(f"{t:.4f} {mode} | {label}\n", encoding="ascii")
@@ -1278,6 +1467,7 @@ def run_trial(points, pid, directory, live, route_path=None):
 		previous_route = active_route
 		active_route, points = process_ui_request(directory, active_route, points)
 		if previous_route != active_route:
+			sync_lap_mode(directory, points)
 			checkpoint = None
 
 		def write_lap(count):
@@ -1288,9 +1478,11 @@ def run_trial(points, pid, directory, live, route_path=None):
 			next_route, next_points = process_ui_request(directory, active_route, points, riding=trial_active)
 			if next_route != active_route:
 				active_route, points = next_route, next_points
+				sync_lap_mode(directory, points)
 				checkpoint = None
 				raise StopTrial("Route switched during trial" if trial_active else "Route switched")
 			active_route, points = next_route, next_points
+			return bool(getattr(run_trial, "loop_forever", False))
 
 		# Keep the same controller and power connection, but require a new
 		# rider toggle after release. Never re-arm on the previous pose file.
@@ -1300,7 +1492,7 @@ def run_trial(points, pid, directory, live, route_path=None):
 				live, display, qz, getattr(run_trial, "cruise_trigger", CRUISE_TRIGGER),
 				checkpoint, on_tick=ui_tick,
 				loop_forever=bool(getattr(run_trial, "loop_forever", False)
-					and math.dist(points[0][:2], points[-1][:2]) < 0.25),
+					and eligible(points)),
 				on_lap=write_lap)
 		finally:
 			try:

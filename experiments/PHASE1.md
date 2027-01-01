@@ -620,3 +620,25 @@ The rider confirmed keyboard naming and saving but reported a stale list. Mock L
 ### Live F7 save and refresh
 
 With the updated Pose picker installed, keyboard entry worked. The helper replied Invalid selector request before restart. After restarting it, a capture failed validation with Gap or tight reversal near 228. A subsequent save succeeded. The active library grew from two valid routes to three, the selector returned capture 3 and the rider confirmed the new preview looked good. This verifies Capture Only save and automatic refresh. Full Ride refresh and controller naming remain live checks. Private captures and JSON stay local.
+
+## Recorded seam replay
+
+Base db4e7a5, Windows Python 3.14.0. The rider confirmed lap-switch feedback and separately reported loss of the reference near the finish. A synthetic 5 m/s rejoin hit Park before rejoining under the prior relaxed path. The original helper could increment on End of steering section, Lost reference line or Route progress discontinuity. No rider trace established which occurred.
+
+Run python -B -m unittest discover -s tests -p "route*test.py" from a writable source copy. The initial sandbox run passed 53 of 54 with a synthetic export failure. Isolation alone passed 54 of 54 in the copy. The final suite passed 66 route tests and 95 overall with "*test.py". Expected and observed one lap per outbound crossing through three full synthetic circuits with continued steering. A mocked resume crossed into lap three then a large jump stopped with Lost reference line. The mock bridge stayed disarmed after a parked rejection. Replays cover variable spacing, seam bend, crossing, wrong deck, near reversal, pose gaps and seam jitter. Tests use generated paths, temporary files and mocked inputs. No game or trainer involved. Discard temporary source copies after comparison. Live tracking, CET display, physical load and the saved ride across a real seam remain unverified.
+
+Second loop check Â· Python 3.14 offline. CET acknowledged ON at 11:27:24, mode was rewritten OFF at 11:29:35, selector succeeded at 11:29:53. Steering ended at 34.8904 s. Replay the last monotonic capture block with XY-derived speed above 0.5 m/s. Single-pass reproduced the finish at 34.890 s. Forced loop projection reached lap two plus about 4 m on the same poses. Post-release motion was unassisted. Expect parked ON to survive an open default and return only on the matching loop. Run route_loop_test.py with unittest discovery. Temporary mode files self-clean. Live retry pending.
+
+## Live loop replay confirmation
+
+2027-01-01 · rider reported multiple laps after helper restart, parked selection and confirmed ON. Expected continued steering beyond three crossings. Observed four crossings and lap five before Rider ended telemetry. Read the last Trial block in route-results.txt and group rows within 3 m of each multiple of cumulative XY lap length. All 1,645 rows advanced, with steering on both sides and peak absolute lateral error 0.50 m within these windows. Local FIT session and 96 journal rows agreed at 537.66 m in one segment. History marks the interrupted fifth lap partial. No physical resistance conclusion. Read-only Python offline check with fitdecode CRC validation. Leave local records private. No cleanup needed.
+
+## Parked F7 lap choice
+
+Python -B unittest discover -s tests -p "*test.py" passed 97 tests in the temporary source copy. Use a synthetic closed circle, an open course and a temporary selector directory. Expected and observed OFF, repeat confirmation, ON on refresh and single-pass confirmation. Active, capture-only and open requests rejected. In OBS Lua 5.1 compile selector.lua and replace the final return in memory with a mock request collector. Decode two sample fields and optional laps=off or laps=on. Accept, right, back sent nothing. Accept, left, accept sent repeat. Starting ON and choosing right sent once. Plain rows sent select. Temporary files self-clean. In-game layout and cross-panel acknowledgement pending.
+
+## Opt-in steering display
+
+Rider confirmed the parked selector ON choice through one and a half laps and reported a persistent steering/lap row. Use OBS Lua 5.1 offline with synthetic active lap 3, fake GetMod, hotkey callbacks and label collector. Expect and observed LAP 3 at x=112 in Workout with routine guidance hidden. Toggle twice for visible steering and hidden again. Resistance OFF, waiting prompt and manual stop remained available. In-memory mocks require no cleanup.
+
+**Live verification passed.** After reloading the updated CyberCyclePose and CyberCycleHUD mods, the rider confirmed that the lap count looked good in the top-left workout panel and the alignment hotkey showed and hid steering details.
